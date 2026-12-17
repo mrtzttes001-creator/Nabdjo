@@ -223,7 +223,7 @@ returns uuid
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 declare
   v_sale_id uuid;
   v_item jsonb;
