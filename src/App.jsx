@@ -553,7 +553,7 @@ function PlatformActivity({ metrics }) {
       {activities.length ? <div className="platform-live-list">{activities.map((activity) => <div className="platform-live-row" key={activity.sale_id + activity.created_at}>
         <div><strong>{activity.restaurant_name}</strong><span>عملية #{activity.sale_id} · {dateTime(activity.created_at)}</span></div>
         <b>{money(activity.total_amount)}</b>
-      </div>) : <EmptyState title="لا توجد حركة حتى الآن" text="ستظهر المبيعات الجديدة هنا تلقائياً." />}
+      </div>)}</div> : <EmptyState title="لا توجد حركة حتى الآن" text="ستظهر المبيعات الجديدة هنا تلقائياً." />}
     </div>
   </section>;
 }
