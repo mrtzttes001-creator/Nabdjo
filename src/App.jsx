@@ -123,6 +123,12 @@ function App() {
         await loadWorkspace(membership.restaurant_id);
         setView('overview');
       }
+    } catch (loadError) {
+      setAccount(null);
+      setRestaurant(null);
+      setSession(null);
+      await supabase.auth.signOut().catch(() => {});
+      throw loadError;
     } finally {
       setLoading(false);
     }
