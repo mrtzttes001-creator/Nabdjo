@@ -712,22 +712,24 @@ function SetupRequiredScreen({ portal, onPortalChange }) {
   </div>;
 }
 
-function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCreate, onToggle, onRefresh }) {
+function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCreate, onToggle, onRefresh, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
   const active = restaurants.filter((item) => item.status === 'active').length;
   const paused = restaurants.length - active;
-  const content = view === 'restaurants' ? 'restaurants' : 'platform';
+  const content = view === 'restaurants' ? 'restaurants' : view === 'settings' ? 'settings' : 'platform';
   return <div className="page-wrap">
     <div className="page-heading">
-      <div><p className="eyebrow">مركز التحكم المركزي</p><h1>{content === 'restaurants' ? 'إدارة المطاعم' : 'نظرة عامة على المنصة'}</h1><p className="muted">{content === 'restaurants' ? 'إنشاء الحسابات ومتابعة حالة المطاعم المسجلة.' : 'صورة سريعة عن شبكة المطاعم وإجمالي الحسابات.'}</p></div>
+      <div><p className="eyebrow">مركز التحكم المركزي</p><h1>{content === 'restaurants' ? 'إدارة المطاعم' : content === 'settings' ? 'إعدادات الحساب' : 'نظرة عامة على المنصة'}</h1><p className="muted">{content === 'restaurants' ? 'إنشاء الحسابات ومتابعة حالة المطاعم المسجلة.' : content === 'settings' ? 'إدارة جلسات الدخول والحسابات المحفوظة على هذا الجهاز.' : 'صورة سريعة عن شبكة المطاعم وإجمالي الحسابات.'}</p></div>
       <div className="heading-actions"><button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button>{view === 'restaurants' && <button className="primary-button" onClick={onCreate}><Plus size={17} /> إضافة مطعم</button>}</div>
     </div>
-    <div className="metric-grid platform-metrics">
-      <MetricCard icon={Store} label="المطاعم النشطة" value={active} foot={restaurants.length + ' مطاعم مسجلة'} tone="blue" />
-      <MetricCard icon={Users} label="عملاء اليوم" value={Number(metrics?.today_customers || 0)} foot="تُحسب الزيارات دون حفظ الأسماء" tone="green" />
-      <MetricCard icon={ReceiptText} label="عمليات البيع اليوم" value={Number(metrics?.today_sales || 0)} foot="من جميع المطاعم" tone="amber" />
-      <MetricCard icon={Wallet} label="مبيعات اليوم" value={money(metrics?.today_revenue)} foot="دينار أردني · جميع المطاعم" tone="purple" />
-    </div>
-    {metricsError && <div className="platform-metrics-error"><ShieldCheck size={15} />{metricsError}</div>}
+    {content === 'platform' && <>
+      <div className="metric-grid platform-metrics">
+        <MetricCard icon={Store} label="المطاعم النشطة" value={active} foot={restaurants.length + ' مطاعم مسجلة'} tone="blue" />
+        <MetricCard icon={Users} label="عملاء اليوم" value={Number(metrics?.today_customers || 0)} foot="تُحسب الزيارات دون حفظ الأسماء" tone="green" />
+        <MetricCard icon={ReceiptText} label="عمليات البيع اليوم" value={Number(metrics?.today_sales || 0)} foot="من جميع المطاعم" tone="amber" />
+        <MetricCard icon={Wallet} label="مبيعات اليوم" value={money(metrics?.today_revenue)} foot="دينار أردني · جميع المطاعم" tone="purple" />
+      </div>
+      {metricsError && <div className="platform-metrics-error"><ShieldCheck size={15} />{metricsError}</div>}
+    </>}
     {content === 'platform' && <>
       <PlatformActivity metrics={metrics || {}} />
       <div className="platform-summary-strip">
@@ -740,11 +742,16 @@ function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCrea
       <div className="panel-header"><div><h2>المطاعم المسجلة</h2><p>كل مطعم يمتلك مساحة وبيانات مستقلة.</p></div><span className="count-pill">{restaurants.length} مطاعم</span></div>
       <RestaurantTable restaurants={restaurants} onToggle={onToggle} />
     </section>}
-    <div className="platform-note"><ShieldCheck size={18} /><div><strong>{isDemo ? 'أنت تستعرض بيانات توضيحية' : 'حساب مدير المنصة'}</strong><p>{isDemo ? 'التغييرات هنا تحفظ محلياً على هذا الجهاز فقط، ولا تنشئ حسابات دخول حقيقية.' : 'عمليات إنشاء الحسابات الحقيقية تتم عبر وظيفة خادمية محمية.'}</p></div></div>
+    {content === 'settings' && <AccountSettingsPanel
+      account={account} rememberedAccounts={rememberedAccounts}
+      onSelectAccount={onSelectAccount} onForgetAccount={onForgetAccount}
+      onSwitchAccount={onSwitchAccount} onLogout={onLogout}
+    />}
+    {content !== 'settings' && <div className="platform-note"><ShieldCheck size={18} /><div><strong>{isDemo ? 'أنت تستعرض بيانات توضيحية' : 'حساب مدير المنصة'}</strong><p>{isDemo ? 'التغييرات هنا تحفظ محلياً على هذا الجهاز فقط، ولا تنشئ حسابات دخول حقيقية.' : 'عمليات إنشاء الحسابات الحقيقية تتم عبر وظيفة خادمية محمية.'}</p></div></div>}
   </div>;
 }
 
-function RestaurantPage({ view, restaurant, workspace, stats, sales, query, setQuery, onAdd, onExport }) {
+function RestaurantPage({ view, restaurant, workspace, stats, sales, query, setQuery, onAdd, onExport, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
   const title = navManager.find((item) => item.id === view)?.label || 'نظرة عامة';
   return <div className="page-wrap">
     <div className="page-heading">
@@ -758,7 +765,11 @@ function RestaurantPage({ view, restaurant, workspace, stats, sales, query, setQ
     {view === 'products' && <ProductsPage products={workspace.products} onAdd={onAdd} />}
     {view === 'analytics' && <AnalyticsPage workspace={workspace} stats={stats} />}
     {view === 'reports' && <ReportsPage sales={workspace.sales} onExport={onExport} />}
-    {view === 'settings' && <SettingsPage restaurant={restaurant} />}
+    {view === 'settings' && <SettingsPage
+      restaurant={restaurant} account={account} rememberedAccounts={rememberedAccounts}
+      onSelectAccount={onSelectAccount} onForgetAccount={onForgetAccount}
+      onSwitchAccount={onSwitchAccount} onLogout={onLogout}
+    />}
   </div>;
 }
 
@@ -856,11 +867,44 @@ function ReportsPage({ sales, onExport }) {
   </div>;
 }
 
-function SettingsPage({ restaurant }) {
-  return <section className="panel settings-panel">
-    <div className="panel-header"><div><h2>بيانات مساحة المطعم</h2><p>معلومات التعريف الأساسية للحساب.</p></div><span className="soft-tag"><ShieldCheck size={14} />محمي</span></div>
-    <div className="settings-list"><div><span>اسم المطعم</span><strong>{restaurant?.name || '—'}</strong></div><div><span>نوع النشاط</span><strong>{restaurant?.restaurant_type || restaurant?.type || '—'}</strong></div><div><span>الرقم التعريفي</span><strong dir="ltr">{restaurant?.code || '—'}</strong></div><div><span>المنطقة الزمنية</span><strong>Asia/Amman · الأردن</strong></div><div><span>حالة الحساب</span><strong className="status-text">{restaurant?.status === 'active' ? 'نشط' : 'موقوف'}</strong></div></div>
-    <div className="settings-hint">في الإصدار الأول، تعديل بيانات الحساب يتم من خلال مدير المنصة لضمان صحة بيانات المطعم وسلامة الصلاحيات.</div>
+function SettingsPage({ restaurant, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
+  return <>
+    <AccountSettingsPanel
+      account={account} rememberedAccounts={rememberedAccounts}
+      onSelectAccount={onSelectAccount} onForgetAccount={onForgetAccount}
+      onSwitchAccount={onSwitchAccount} onLogout={onLogout}
+    />
+    <section className="panel settings-panel">
+      <div className="panel-header"><div><h2>بيانات مساحة المطعم</h2><p>معلومات التعريف الأساسية للحساب.</p></div><span className="soft-tag"><ShieldCheck size={14} />محمي</span></div>
+      <div className="settings-list"><div><span>اسم المطعم</span><strong>{restaurant?.name || '—'}</strong></div><div><span>نوع النشاط</span><strong>{restaurant?.restaurant_type || restaurant?.type || '—'}</strong></div><div><span>الرقم التعريفي</span><strong dir="ltr">{restaurant?.code || '—'}</strong></div><div><span>المنطقة الزمنية</span><strong>Asia/Amman · الأردن</strong></div><div><span>حالة الحساب</span><strong className="status-text">{restaurant?.status === 'active' ? 'نشط' : 'موقوف'}</strong></div></div>
+      <div className="settings-hint">في الإصدار الأول، تعديل بيانات الحساب يتم من خلال مدير المنصة لضمان صحة بيانات المطعم وسلامة الصلاحيات.</div>
+    </section>
+  </>;
+}
+
+function AccountSettingsPanel({ account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
+  return <section className="panel account-settings-panel">
+    <div className="panel-header">
+      <div><h2>الحسابات المحفوظة على هذا الجهاز</h2><p>التبديل بين الحسابات المحفوظة يعيد فتح جلستها دون طلب كلمة المرور ما دامت الجلسة صالحة.</p></div>
+      <span className="soft-tag"><ShieldCheck size={14} />جلسات مستقلة</span>
+    </div>
+    <div className="saved-account-list">
+      {(rememberedAccounts || []).map((item) => {
+        const current = item.email?.toLowerCase() === account?.email?.toLowerCase();
+        return <div className={'saved-account-row ' + (current ? 'current' : '')} key={item.email}>
+          <span className="saved-account-icon">{item.portal === 'platform' ? <ShieldCheck size={18} /> : <Store size={18} />}</span>
+          <div className="saved-account-details"><strong>{item.email}</strong><small>{item.portal === 'platform' ? 'مدير المنصة' : 'مدير مطعم'}{current ? ' · الحساب الحالي' : ' · جلسة محفوظة على هذا الجهاز'}</small></div>
+          {current ? <span className="status-badge active"><i />نشط</span> : <button className="secondary-button saved-account-open" onClick={() => onSelectAccount(item)}>فتح الحساب</button>}
+          {!current && <button className="remembered-remove" title="إزالة جلسة الحساب من هذا الجهاز" aria-label="إزالة الحساب المحفوظ" onClick={() => onForgetAccount(item.email)}><X size={14} /></button>}
+        </div>;
+      })}
+      {!rememberedAccounts?.length && <EmptyState title="لا توجد حسابات محفوظة" text="سيظهر الحساب هنا بعد تسجيل الدخول وحفظه على هذا الجهاز." />}
+    </div>
+    <div className="account-session-actions">
+      <button className="secondary-button" onClick={onSwitchAccount}><ArrowLeftRight size={16} />تبديل الحساب</button>
+      <button className="danger-button" onClick={onLogout}><LogOut size={16} />تسجيل الخروج من هذا الجهاز</button>
+    </div>
+    <div className="settings-hint">لا نخزن كلمات المرور في المتصفح. تحفظ جلسة مصادقة مشفرة/مدارة من Supabase لكل حساب على هذا الجهاز. تسجيل الخروج ينهي الجلسة الحالية على هذا الجهاز فقط، ولا يسجل خروج الأجهزة الأخرى.</div>
   </section>;
 }
 
