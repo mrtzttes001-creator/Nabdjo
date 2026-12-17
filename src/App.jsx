@@ -60,6 +60,11 @@ function App() {
   const portalRef = useRef(portal);
   const [view, setView] = useState('platform');
   const [session, setSession] = useState(null);
+  const [loginEmail, setLoginEmail] = useState('');
+  const [rememberedAccounts, setRememberedAccounts] = useState(() => {
+    try { return JSON.parse(localStorage.getItem('nabdjo.rememberedAccounts') || '[]').filter((item) => item && typeof item.email === 'string' && ['platform','restaurant'].includes(item.portal)); }
+    catch { return []; }
+  });
   const [account, setAccount] = useState(null);
   const [restaurants, setRestaurants] = useState([]);
   const [platformMetrics, setPlatformMetrics] = useState({
@@ -81,6 +86,11 @@ function App() {
   useEffect(() => {
     if (demoEnabled) saveDemoData(demoData);
   }, [demoData]);
+
+  useEffect(() => {
+    try { localStorage.setItem('nabdjo.rememberedAccounts', JSON.stringify(rememberedAccounts.slice(0, 8))); }
+    catch { /* Storage can be unavailable in private browsing. */ }
+  }, [rememberedAccounts]);
 
   const loadPlatformMetrics = async () => {
     const { data, error: metricsError } = await supabase.rpc('get_platform_dashboard_metrics');
@@ -275,21 +285,28 @@ function App() {
         .from('profiles').select('role').eq('id', data.session.user.id).single();
       const expectedRole = portalRef.current === 'platform' ? 'platform_admin' : 'restaurant_manager';
       if (profileError || profile?.role !== expectedRole) {
-        await supabase.auth.signOut();
+        await supabase.auth.signOut({ scope: 'local' });
         setSession(null);
         setError(portalRef.current === 'platform'
           ? 'بيانات الدخول صحيحة، لكن هذا الحساب ليس حساب مدير المنصة.'
           : 'بيانات الدخول صحيحة، لكن هذا الحساب ليس حساب إدارة مطعم.');
+      } else {
+        const entry = { email: data.session.user.email, portal: portalRef.current };
+        setRememberedAccounts((current) => [entry, ...current.filter((item) => item.email.toLowerCase() !== entry.email.toLowerCase())].slice(0, 8));
+        setLoginEmail(entry.email);
       }
     }
     setBusy(false);
   };
 
   const handleLogout = async () => {
-    if (isSupabaseConfigured && session) await supabase.auth.signOut();
+    if (isSupabaseConfigured && session) {
+      const { error: logoutError } = await supabase.auth.signOut({ scope: 'local' });
+      if (logoutError) { setError('تعذر إنهاء الجلسة الحالية: ' + logoutError.message); return; }
+    }
     setSession(null); setAccount(null); setRestaurant(null);
     setWorkspace({ products: [], customers: [], sales: [], metrics: null });
-    setView('platform'); setDemoMode('platform'); setError('');
+    setView('platform'); setDemoMode('platform'); setError(''); setLoginEmail('');
   };
 
   const createRestaurant = async (values) => {
@@ -444,7 +461,7 @@ function App() {
     return <SetupRequiredScreen portal={portal} onPortalChange={changePortal} />;
   }
   if (isSupabaseConfigured && !session && !account) {
-    return <LoginScreen portal={portal} onPortalChange={changePortal} onSubmit={handleLogin} busy={busy} error={error} />;
+    return <LoginScreen portal={portal} onPortalChange={changePortal} onSubmit={handleLogin} busy={busy} error={error} email={loginEmail} onEmailChange={setLoginEmail} rememberedAccounts={rememberedAccounts} onChooseAccount={(item) => { setLoginEmail(item.email); changePortal(item.portal); }} onForgetAccount={(email) => setRememberedAccounts((items) => items.filter((item) => item.email.toLowerCase() !== email.toLowerCase()))} />;
   }
   if (isSupabaseConfigured && session && !account && loading) return <div className="screen-center"><div className="loader" /><p>جارٍ تحميل الحساب…</p></div>;
   if (isSupabaseConfigured && session && !account && !loading) return <SessionRecoveryScreen
@@ -586,7 +603,7 @@ function PortalSwitch({ portal, onChange }) {
   </div>;
 }
 
-function LoginScreen({ portal, onPortalChange, onSubmit, busy, error }) {
+function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onEmailChange, rememberedAccounts, onChooseAccount, onForgetAccount }) {
   const isPlatformPortal = portal === 'platform';
   return <div className="login-shell">
     <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
@@ -596,8 +613,9 @@ function LoginScreen({ portal, onPortalChange, onSubmit, busy, error }) {
       <h1>{isPlatformPortal ? 'إدارة منصة Nabdjo' : 'مساحة إدارة المطعم'}</h1>
       <p className="muted">{isPlatformPortal ? 'دخول مدير المنصة لإدارة حسابات المطاعم وحالاتها.' : 'دخول إدارة المطعم لمتابعة المبيعات والعملاء والأصناف.'}</p>
       <PortalSwitch portal={portal} onChange={onPortalChange} />
+      {rememberedAccounts?.length > 0 && <div className="remembered-accounts"><div className="remembered-heading">الحسابات المحفوظة على هذا الجهاز</div>{rememberedAccounts.map((item) => <div className="remembered-account" key={item.email}><button type="button" className={'remembered-account-select ' + (email?.toLowerCase() === item.email.toLowerCase() ? 'selected' : '')} onClick={() => onChooseAccount(item)}><span className="remembered-avatar">{item.portal === 'platform' ? <ShieldCheck size={15} /> : <Store size={15} />}</span><span><strong>{item.email}</strong><small>{item.portal === 'platform' ? 'مدير المنصة' : 'إدارة مطعم'}</small></span></button><button type="button" className="remembered-remove" aria-label="إزالة الحساب المحفوظ" title="إزالة من هذه القائمة" onClick={() => onForgetAccount(item.email)}><X size={14} /></button></div>)}</div>}
       <form onSubmit={onSubmit} className="form-stack">
-        <label>البريد الإلكتروني<input name="email" type="email" required autoComplete="username" placeholder="name@example.com" /></label>
+        <label>البريد الإلكتروني<input name="email" type="email" required autoComplete="username" placeholder="name@example.com" value={email || ''} onChange={(event) => onEmailChange(event.target.value)} /></label>
         <label>كلمة المرور<input name="password" type="password" required autoComplete="current-password" placeholder="أدخل كلمة المرور" /></label>
         {error && <div className="form-error" role="alert">{error}</div>}
         <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ التحقق…' : 'تسجيل الدخول'}<ArrowLeft size={17} /></button>
