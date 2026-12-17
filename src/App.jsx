@@ -663,7 +663,7 @@ function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCrea
   return <div className="page-wrap">
     <div className="page-heading">
       <div><p className="eyebrow">مركز التحكم المركزي</p><h1>{content === 'restaurants' ? 'إدارة المطاعم' : 'نظرة عامة على المنصة'}</h1><p className="muted">{content === 'restaurants' ? 'إنشاء الحسابات ومتابعة حالة المطاعم المسجلة.' : 'صورة سريعة عن شبكة المطاعم وإجمالي الحسابات.'}</p></div>
-      <div className="heading-actions"><button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button><button className="primary-button" onClick={onCreate}><Plus size={17} /> إضافة مطعم</button></div>
+      <div className="heading-actions"><button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button>{view === 'restaurants' && <button className="primary-button" onClick={onCreate}><Plus size={17} /> إضافة مطعم</button>}</div>
     </div>
     <div className="metric-grid platform-metrics">
       <MetricCard icon={Store} label="المطاعم النشطة" value={active} foot={restaurants.length + ' مطاعم مسجلة'} tone="blue" />
@@ -672,16 +672,18 @@ function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCrea
       <MetricCard icon={Wallet} label="مبيعات اليوم" value={money(metrics?.today_revenue)} foot="دينار أردني · جميع المطاعم" tone="purple" />
     </div>
     {metricsError && <div className="platform-metrics-error"><ShieldCheck size={15} />{metricsError}</div>}
-    {content === 'platform' && <PlatformActivity metrics={metrics || {}} />}
-    <div className="platform-summary-strip">
-      <span>إجمالي المبيعات المسجلة: <strong>{Number(metrics?.total_sales || 0)}</strong></span>
-      <span>إجمالي قيمة المبيعات: <strong>{money(metrics?.total_revenue)}</strong></span>
-      <span>حسابات موقوفة: <strong>{paused}</strong></span>
-    </div>
-    <section className="panel">
+    {content === 'platform' && <>
+      <PlatformActivity metrics={metrics || {}} />
+      <div className="platform-summary-strip">
+        <span>إجمالي المبيعات المسجلة: <strong>{Number(metrics?.total_sales || 0)}</strong></span>
+        <span>إجمالي قيمة المبيعات: <strong>{money(metrics?.total_revenue)}</strong></span>
+        <span>حسابات موقوفة: <strong>{paused}</strong></span>
+      </div>
+    </>}
+    {content === 'restaurants' && <section className="panel">
       <div className="panel-header"><div><h2>المطاعم المسجلة</h2><p>كل مطعم يمتلك مساحة وبيانات مستقلة.</p></div><span className="count-pill">{restaurants.length} مطاعم</span></div>
       <RestaurantTable restaurants={restaurants} onToggle={onToggle} />
-    </section>
+    </section>}
     <div className="platform-note"><ShieldCheck size={18} /><div><strong>{isDemo ? 'أنت تستعرض بيانات توضيحية' : 'حساب مدير المنصة'}</strong><p>{isDemo ? 'التغييرات هنا تحفظ محلياً على هذا الجهاز فقط، ولا تنشئ حسابات دخول حقيقية.' : 'عمليات إنشاء الحسابات الحقيقية تتم عبر وظيفة خادمية محمية.'}</p></div></div>
   </div>;
 }
@@ -692,7 +694,6 @@ function RestaurantPage({ view, restaurant, workspace, stats, sales, query, setQ
     <div className="page-heading">
       <div><p className="eyebrow">{restaurant?.name || 'مساحة المطعم'}</p><h1>{view === 'overview' ? 'مرحباً بك في لوحة مطعمك' : title}</h1><p className="muted">{view === 'overview' ? 'هذه نظرة مركزة على حركة العمل وأداء المطعم.' : 'إدارة منظمة تساعدك على متابعة التفاصيل اليومية.'}</p></div>
       <div className="heading-actions">
-        {view !== 'settings' && <button className="primary-button" onClick={() => onAdd(view === 'products' ? 'product' : 'sale')}><Plus size={17} />{view === 'products' ? 'إضافة صنف' : 'تسجيل بيع'}</button>}
         {view === 'reports' && <button className="secondary-button" onClick={onExport}><Download size={16} />تصدير CSV</button>}
       </div>
     </div>
