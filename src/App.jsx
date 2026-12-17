@@ -299,14 +299,30 @@ function App() {
     setBusy(false);
   };
 
+  const clearActiveAccount = () => {
+    setSession(null); setAccount(null); setRestaurant(null);
+    setWorkspace({ products: [], customers: [], sales: [], metrics: null });
+    setView('platform'); setDemoMode('platform'); setError(''); setQuery('');
+    setModal(''); setMobileNav(false);
+  };
+
   const handleLogout = async () => {
     if (isSupabaseConfigured && session) {
       const { error: logoutError } = await supabase.auth.signOut({ scope: 'local' });
       if (logoutError) { setError('تعذر إنهاء الجلسة الحالية: ' + logoutError.message); return; }
     }
-    setSession(null); setAccount(null); setRestaurant(null);
-    setWorkspace({ products: [], customers: [], sales: [], metrics: null });
-    setView('platform'); setDemoMode('platform'); setError(''); setLoginEmail('');
+    clearActiveAccount();
+    setLoginEmail('');
+  };
+
+  const handleSwitchAccount = async () => {
+    if (isSupabaseConfigured && session) {
+      const { error: logoutError } = await supabase.auth.signOut({ scope: 'local' });
+      if (logoutError) { setError('تعذر تبديل الحساب: ' + logoutError.message); return; }
+    }
+    clearActiveAccount();
+    setLoginEmail('');
+    setError('');
   };
 
   const createRestaurant = async (values) => {
@@ -466,7 +482,7 @@ function App() {
   if (isSupabaseConfigured && session && !account && loading) return <div className="screen-center"><div className="loader" /><p>جارٍ تحميل الحساب…</p></div>;
   if (isSupabaseConfigured && session && !account && !loading) return <SessionRecoveryScreen
     error={error} onRetry={() => loadAccount(session).catch((err) => setError(err.message || 'تعذر تحميل الحساب'))}
-    onSwitch={handleLogout}
+    onSwitch={handleSwitchAccount}
   />;
 
   const nav = isPlatform ? navPlatform : navManager;
@@ -499,7 +515,7 @@ function App() {
             <div className="user-meta"><strong>{account?.full_name || (isPlatform ? 'مدير المنصة' : 'مدير المطعم')}</strong><span>{account?.email || (isPlatform ? 'حساب تجريبي' : 'مساحة تجريبية')}</span></div>
             <button className="icon-button" onClick={handleLogout} aria-label="تسجيل الخروج" title="تسجيل الخروج"><LogOut size={16} /></button>
           </div>
-          {!isDemo && <button className="switch-account-button" onClick={handleLogout}><ArrowLeftRight size={15} />تبديل الحساب</button>}
+          {!isDemo && <button className="switch-account-button" onClick={handleSwitchAccount}><ArrowLeftRight size={15} />تبديل الحساب المحفوظ</button>}
         </div>
       </aside>
 
@@ -511,7 +527,6 @@ function App() {
             {isDemo && <span className="demo-pill"><span /> وضع تجريبي</span>}
             {!isDemo && <span className="autosave-pill"><Check size={13} />حفظ تلقائي</span>}
             <div className="date-chip"><CalendarDays size={15} /><span>{todayLabel}</span></div>
-            {!isPlatform && <button className="primary-button topbar-sale" onClick={() => { setError(''); setModal('sale'); }}><Plus size={15} />تسجيل مبيعات جديدة</button>}
             <button className="icon-button notification-button" aria-label="التنبيهات"><Bell size={18} /><i /></button>
             {isDemo && <div className="mode-switch">
               <button className={demoMode === 'platform' ? 'selected' : ''} onClick={() => { setDemoMode('platform'); setView('platform'); }}>المنصة</button>
