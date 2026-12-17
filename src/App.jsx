@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Activity, ArrowDownLeft, ArrowLeft, ArrowUpLeft, BadgeCheck, BarChart3,
   Bell, CalendarDays, Check, ChevronDown, ChevronLeft, CircleDollarSign,
@@ -9,6 +9,8 @@ import {
 } from 'lucide-react';
 import { isSupabaseConfigured, supabase } from './lib/supabase';
 import { loadDemoData, saveDemoData } from './lib/demo';
+
+const demoEnabled = import.meta.env.VITE_ENABLE_DEMO_MODE === 'true';
 
 const money = (value) => new Intl.NumberFormat('ar-JO', {
   minimumFractionDigits: 2,
@@ -54,6 +56,8 @@ const navPlatform = [
 function App() {
   const [demoData, setDemoData] = useState(loadDemoData);
   const [demoMode, setDemoMode] = useState('platform');
+  const [portal, setPortal] = useState(() => new URLSearchParams(window.location.search).get('portal') === 'platform' ? 'platform' : 'restaurant');
+  const portalRef = useRef(portal);
   const [view, setView] = useState('platform');
   const [session, setSession] = useState(null);
   const [account, setAccount] = useState(null);
@@ -68,7 +72,18 @@ function App() {
   const [query, setQuery] = useState('');
   const [mobileNav, setMobileNav] = useState(false);
 
-  useEffect(() => { saveDemoData(demoData); }, [demoData]);
+  useEffect(() => {
+    if (demoEnabled) saveDemoData(demoData);
+  }, [demoData]);
+
+  const changePortal = (nextPortal) => {
+    portalRef.current = nextPortal;
+    setPortal(nextPortal);
+    setError('');
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.set('portal', nextPortal);
+    window.history.replaceState({}, '', nextUrl);
+  };
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -103,6 +118,12 @@ function App() {
       const { data: profile, error: profileError } = await supabase
         .from('profiles').select('id, full_name, role').eq('id', currentSession.user.id).single();
       if (profileError) throw profileError;
+      const expectedRole = portalRef.current === 'platform' ? 'platform_admin' : 'restaurant_manager';
+      if (profile.role !== expectedRole) {
+        throw new Error(portalRef.current === 'platform'
+          ? 'هذا الحساب ليس حساب مدير المنصة. استخدم بوابة المطعم أو حساب المدير الصحيح.'
+          : 'هذا الحساب ليس مرتبطاً بدور إدارة مطعم. استخدم بوابة مدير المنصة أو حساب المطعم الصحيح.');
+      }
       setAccount({ ...profile, email: currentSession.user.email });
       if (profile.role === 'platform_admin') {
         const { data, error: listError } = await supabase
@@ -154,7 +175,7 @@ function App() {
   };
 
   const updateDemo = (updater) => setDemoData((previous) => updater(structuredClone(previous)));
-  const isDemo = !isSupabaseConfigured || !session;
+  const isDemo = demoEnabled && !isSupabaseConfigured && !session;
   const isPlatform = isDemo ? demoMode === 'platform' : account?.role === 'platform_admin';
   const activeWorkspace = isDemo
     ? (demoData.workspaces[demoData.activeRestaurantId] || { products: [], customers: [], sales: [] })
@@ -195,8 +216,20 @@ function App() {
       email: String(form.get('email')).trim(),
       password: String(form.get('password')),
     });
-    if (loginError) setError('تعذر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.');
-    else { setSession(data.session); await loadAccount(data.session).catch((err) => setError(err.message || 'تعذر تحميل الحساب')); }
+    if (loginError) {
+      setError('تعذر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.');
+    } else {
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles').select('role').eq('id', data.session.user.id).single();
+      const expectedRole = portalRef.current === 'platform' ? 'platform_admin' : 'restaurant_manager';
+      if (profileError || profile?.role !== expectedRole) {
+        await supabase.auth.signOut();
+        setSession(null);
+        setError(portalRef.current === 'platform'
+          ? 'بيانات الدخول صحيحة، لكن هذا الحساب ليس حساب مدير المنصة.'
+          : 'بيانات الدخول صحيحة، لكن هذا الحساب ليس حساب إدارة مطعم.');
+      }
+    }
     setBusy(false);
   };
 
@@ -353,10 +386,12 @@ function App() {
 
   if (loading) return <div className="screen-center"><div className="loader" /><p>جارٍ تجهيز مساحة العمل…</p></div>;
 
-  if (isSupabaseConfigured && !session && !isDemo) return null;
-  if (isSupabaseConfigured && !session && !account) return (
-    <LoginScreen onSubmit={handleLogin} busy={busy} error={error} />
-  );
+  if (!isSupabaseConfigured && !demoEnabled) {
+    return <SetupRequiredScreen portal={portal} onPortalChange={changePortal} />;
+  }
+  if (isSupabaseConfigured && !session && !account) {
+    return <LoginScreen portal={portal} onPortalChange={changePortal} onSubmit={handleLogin} busy={busy} error={error} />;
+  }
   if (isSupabaseConfigured && session && !account) return <div className="screen-center"><div className="loader" /><p>جارٍ تحميل الحساب…</p></div>;
 
   const nav = isPlatform ? navPlatform : navManager;
@@ -434,23 +469,51 @@ function App() {
   );
 }
 
-function LoginScreen({ onSubmit, busy, error }) {
+function PortalSwitch({ portal, onChange }) {
+  return <div className="portal-switch" role="group" aria-label="اختيار بوابة الدخول">
+    <button type="button" className={portal === 'platform' ? 'selected' : ''} onClick={() => onChange('platform')}>
+      <ShieldCheck size={16} /><span>إدارة المنصة</span>
+    </button>
+    <button type="button" className={portal === 'restaurant' ? 'selected' : ''} onClick={() => onChange('restaurant')}>
+      <Store size={16} /><span>إدارة المطعم</span>
+    </button>
+  </div>;
+}
+
+function LoginScreen({ portal, onPortalChange, onSubmit, busy, error }) {
+  const isPlatformPortal = portal === 'platform';
+  return <div className="login-shell">
+    <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
+    <div className="login-card">
+      <div className="login-icon">{isPlatformPortal ? <ShieldCheck size={24} /> : <Store size={24} />}</div>
+      <p className="eyebrow">بوابة دخول مستقلة</p>
+      <h1>{isPlatformPortal ? 'إدارة منصة Nabdjo' : 'مساحة إدارة المطعم'}</h1>
+      <p className="muted">{isPlatformPortal ? 'دخول مدير المنصة لإدارة حسابات المطاعم وحالاتها.' : 'دخول إدارة المطعم لمتابعة المبيعات والعملاء والأصناف.'}</p>
+      <PortalSwitch portal={portal} onChange={onPortalChange} />
+      <form onSubmit={onSubmit} className="form-stack">
+        <label>البريد الإلكتروني<input name="email" type="email" required autoComplete="username" placeholder="name@example.com" /></label>
+        <label>كلمة المرور<input name="password" type="password" required autoComplete="current-password" placeholder="أدخل كلمة المرور" /></label>
+        {error && <div className="form-error" role="alert">{error}</div>}
+        <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ التحقق…' : 'تسجيل الدخول'}<ArrowLeft size={17} /></button>
+      </form>
+      <div className="login-foot"><ShieldCheck size={15} /> لا يوجد تسجيل عام. الحسابات ينشئها مدير المنصة، وتُراجع صلاحيتها من قاعدة البيانات عند كل دخول.</div>
+    </div>
+    <div className="login-bottom">Nabdjo · Restaurant Management Platform</div>
+  </div>;
+}
+
+function SetupRequiredScreen({ portal, onPortalChange }) {
   return <div className="login-shell">
     <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
     <div className="login-card">
       <div className="login-icon"><ShieldCheck size={24} /></div>
-      <p className="eyebrow">مساحة عمل آمنة</p>
-      <h1>مرحباً بعودتك</h1>
-      <p className="muted">سجّل الدخول للوصول إلى لوحة إدارة مطعمك.</p>
-      <form onSubmit={onSubmit} className="form-stack">
-        <label>البريد الإلكتروني<input name="email" type="email" required autoComplete="username" placeholder="name@restaurant.com" /></label>
-        <label>كلمة المرور<input name="password" type="password" required autoComplete="current-password" placeholder="أدخل كلمة المرور" /></label>
-        {error && <div className="form-error">{error}</div>}
-        <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ التحقق…' : 'تسجيل الدخول'}<ArrowLeft size={17} /></button>
-      </form>
-      <div className="login-foot"><ShieldCheck size={15} /> الدخول متاح للحسابات التي أنشأها مدير المنصة فقط.</div>
+      <p className="eyebrow">حماية الدخول</p>
+      <h1>المنصة قيد الإعداد الآمن</h1>
+      <p className="muted">لم يتم ربط خدمة المصادقة وقاعدة البيانات الخاصة بـ Nabdjo بعد. تم إيقاف لوحات العرض التجريبي العامة حتى لا تظهر بيانات توضيحية أو قوائم عملاء في الموقع المنشور.</p>
+      <PortalSwitch portal={portal} onChange={onPortalChange} />
+      <div className="setup-required-note">تسجيل الدخول غير متاح حتى يكتمل إعداد مشروع Supabase الخاص بـ Nabdjo، ثم إضافة رابط المشروع ومفتاح النشر العام إلى إعدادات الاستضافة.</div>
     </div>
-    <div className="login-bottom">Nabdjo · Restaurant Management Platform</div>
+    <div className="login-bottom">Nabdjo · لا يتم عرض بيانات العملاء قبل التحقق من الصلاحية</div>
   </div>;
 }
 
