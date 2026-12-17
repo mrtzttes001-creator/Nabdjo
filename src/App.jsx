@@ -87,7 +87,7 @@ function App() {
     const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       setSession(nextSession);
       if (nextSession) {
-        setTimeout(() => loadAccount(nextSession).catch((err) => setError(err.message)), 0);
+        setTimeout(() => loadAccount(nextSession).catch((err) => setError(err.message || 'تعذر تحميل الحساب')), 0);
       } else {
         setAccount(null);
         setRestaurant(null);
@@ -99,30 +99,33 @@ function App() {
 
   const loadAccount = async (currentSession) => {
     setLoading(true);
-    const { data: profile, error: profileError } = await supabase
-      .from('profiles').select('id, full_name, role').eq('id', currentSession.user.id).single();
-    if (profileError) throw profileError;
-    setAccount({ ...profile, email: currentSession.user.email });
-    if (profile.role === 'platform_admin') {
-      const { data, error: listError } = await supabase
-        .from('restaurants').select('id, name, restaurant_type, code, status, created_at')
-        .order('created_at', { ascending: false });
-      if (listError) throw listError;
-      setRestaurants(data || []);
-      setView('platform');
-    } else {
-      const { data: membership, error: memberError } = await supabase
-        .from('restaurant_memberships')
-        .select('restaurant_id, restaurants(id, name, restaurant_type, code, status)')
-        .eq('user_id', currentSession.user.id).eq('is_active', true).limit(1).maybeSingle();
-      if (memberError) throw memberError;
-      if (!membership?.restaurants) throw new Error('هذا الحساب غير مرتبط بمطعم نشط. تواصل مع مدير المنصة.');
-      if (membership.restaurants.status !== 'active') throw new Error('حساب المطعم موقوف حالياً. تواصل مع مدير المنصة.');
-      setRestaurant(membership.restaurants);
-      await loadWorkspace(membership.restaurant_id);
-      setView('overview');
+    try {
+      const { data: profile, error: profileError } = await supabase
+        .from('profiles').select('id, full_name, role').eq('id', currentSession.user.id).single();
+      if (profileError) throw profileError;
+      setAccount({ ...profile, email: currentSession.user.email });
+      if (profile.role === 'platform_admin') {
+        const { data, error: listError } = await supabase
+          .from('restaurants').select('id, name, restaurant_type, code, status, created_at')
+          .order('created_at', { ascending: false });
+        if (listError) throw listError;
+        setRestaurants(data || []);
+        setView('platform');
+      } else {
+        const { data: membership, error: memberError } = await supabase
+          .from('restaurant_memberships')
+          .select('restaurant_id, restaurants(id, name, restaurant_type, code, status)')
+          .eq('user_id', currentSession.user.id).eq('is_active', true).limit(1).maybeSingle();
+        if (memberError) throw memberError;
+        if (!membership?.restaurants) throw new Error('هذا الحساب غير مرتبط بمطعم نشط. تواصل مع مدير المنصة.');
+        if (membership.restaurants.status !== 'active') throw new Error('حساب المطعم موقوف حالياً. تواصل مع مدير المنصة.');
+        setRestaurant(membership.restaurants);
+        await loadWorkspace(membership.restaurant_id);
+        setView('overview');
+      }
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   };
 
   const loadWorkspace = async (restaurantId) => {
@@ -187,7 +190,7 @@ function App() {
       password: String(form.get('password')),
     });
     if (loginError) setError('تعذر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.');
-    else { setSession(data.session); await loadAccount(data.session).catch((err) => setError(err.message)); }
+    else { setSession(data.session); await loadAccount(data.session).catch((err) => setError(err.message || 'تعذر تحميل الحساب')); }
     setBusy(false);
   };
 
@@ -231,6 +234,7 @@ function App() {
 
   const addCustomer = async (values) => {
     setBusy(true); setError('');
+    let operationError = null;
     if (isDemo) {
       updateDemo((data) => {
         const ws = data.workspaces[data.activeRestaurantId];
@@ -241,15 +245,16 @@ function App() {
       const { error: insertError } = await supabase.from('customers').insert({
         restaurant_id: restaurant.id, name: values.name, phone: values.phone || null, notes: values.notes || null,
       });
-      if (insertError) setError(insertError.message);
-      else await loadWorkspace(restaurant.id);
+      if (insertError) { operationError = insertError; setError(insertError.message); }
+      else { try { await loadWorkspace(restaurant.id); } catch (err) { operationError = err; setError(err.message); } }
     }
     setBusy(false);
-    if (!error) { setModal(''); notify('تمت إضافة العميل.'); }
+    if (!operationError) { setModal(''); notify('تمت إضافة العميل.'); }
   };
 
   const addProduct = async (values) => {
     setBusy(true); setError('');
+    let operationError = null;
     if (isDemo) {
       updateDemo((data) => {
         data.workspaces[data.activeRestaurantId].products.unshift({
@@ -269,15 +274,16 @@ function App() {
       const { error: insertError } = await supabase.from('products').insert({
         restaurant_id: restaurant.id, name: values.name, price: Number(values.price), category_id: categoryId,
       });
-      if (insertError) setError(insertError.message);
-      else await loadWorkspace(restaurant.id);
+      if (insertError) { operationError = insertError; setError(insertError.message); }
+      else { try { await loadWorkspace(restaurant.id); } catch (err) { operationError = err; setError(err.message); } }
     }
     setBusy(false);
-    if (!error) { setModal(''); notify('تمت إضافة الصنف.'); }
+    if (!operationError) { setModal(''); notify('تمت إضافة الصنف.'); }
   };
 
   const addSale = async (values) => {
     setBusy(true); setError('');
+    let operationError = null;
     const product = activeWorkspace.products.find((item) => item.id === values.productId);
     if (!product) { setError('اختر صنفاً صالحاً أولاً.'); setBusy(false); return; }
     if (isDemo) {
@@ -300,11 +306,11 @@ function App() {
         p_notes: values.notes || null,
         p_items: [{ product_id: product.id, quantity: Number(values.quantity) }],
       });
-      if (saleError) setError(saleError.message);
-      else await loadWorkspace(restaurant.id);
+      if (saleError) { operationError = saleError; setError(saleError.message); }
+      else { try { await loadWorkspace(restaurant.id); } catch (err) { operationError = err; setError(err.message); } }
     }
     setBusy(false);
-    if (!error) { setModal(''); notify('تم تسجيل عملية البيع بالتاريخ والوقت تلقائياً.'); }
+    if (!operationError) { setModal(''); notify('تم تسجيل عملية البيع بالتاريخ والوقت تلقائياً.'); }
   };
 
   const refreshRestaurants = async () => {
@@ -625,7 +631,7 @@ function TopProducts({ products }) {
 function SalesTable({ sales, showItems = false }) {
   if (!sales.length) return <EmptyState title="لا توجد عمليات بيع" text="ستظهر عمليات البيع هنا فور تسجيلها." />;
   return <div className="table-wrap"><table><thead><tr><th>رقم العملية</th><th>العميل</th>{showItems && <th>الأصناف</th>}<th>التاريخ والوقت</th><th>طريقة الدفع</th><th>الإجمالي</th></tr></thead><tbody>
-    {sales.map((sale) => <tr key={sale.id}><td><span className="sale-id">#{String(sale.id).slice(-6)}</span></td><td>{sale.customer_name || 'عميل نقدي'}</td>{showItems && <td>{(sale.items || []).map((item) => item.product_name + ' × ' + item.quantity).join('، ') || '—'}</td>}<td><span className="date-cell"><Clock3 size={13} />{dateTime(sale.created_at)}</span></td><td><span className={'payment-tag ' + (sale.payment_method === 'card' ? 'card' : 'cash')}>{sale.payment_method === 'card' ? 'بطاقة' : 'نقداً'}</span></td><td className="amount-cell">{money(sale.total_amount)}</td></tr>)}
+    {sales.map((sale) => <tr key={sale.id}><td><span className="sale-id">#{String(sale.id).slice(-6)}</span></td><td>{sale.customer_name || 'عميل نقدي'}</td>{showItems && <td>{(sale.items || []).map((item) => item.product_name + ' × ' + item.quantity).join('، ') || '—'}</td>}<td><span className="date-cell"><Clock3 size={13} />{dateTime(sale.created_at)}</span></td><td><span className={'payment-tag ' + (sale.payment_method === 'card' ? 'card' : 'cash')}>{sale.payment_method === 'card' ? 'بطاقة' : sale.payment_method === 'other' ? 'أخرى' : 'نقداً'}</span></td><td className="amount-cell">{money(sale.total_amount)}</td></tr>)}
   </tbody></table></div>;
 }
 
