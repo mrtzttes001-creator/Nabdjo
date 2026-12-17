@@ -54,7 +54,14 @@ npm run dev
    ~~~
 
 9. تأكد من وجود متغيرات البيئة الافتراضية للوظائف في مشروع Supabase. الوظيفة تحتاج URL ومفتاحاً عاماً ومفتاحاً سرياً؛ تقبل أسماء البيئة الحديثة `SUPABASE_PUBLISHABLE_KEY` و`SUPABASE_SECRET_KEY` أو الأسماء المتوافقة القديمة `SUPABASE_ANON_KEY` و`SUPABASE_SERVICE_ROLE_KEY`. **المفتاح السري لا يوضع في GitHub أو في متغيرات VITE أو داخل المتصفح.**
-10. فعّل GitHub Pages من Settings → Pages واختر GitHub Actions كمصدر النشر. بعد ذلك أضف Repository Variable باسم `PAGES_ENABLED` وقيمة `true`. سير العمل يبني النسخة عند وصول التغييرات إلى `main`، ولا يبدأ النشر إلا بعد تفعيل هذا المتغير. أضف أيضاً `VITE_SUPABASE_URL` و`VITE_SUPABASE_PUBLISHABLE_KEY` كـ Repository Variables عند تجهيز Supabase.
+10. أضف `VITE_SUPABASE_URL` و`VITE_SUPABASE_PUBLISHABLE_KEY` كـ Repository Variables في GitHub بعد إنشاء مشروع Supabase الخاص بـ Nabdjo. هذه القيم عامة ومخصصة للواجهة؛ لا تضع مفتاح `service_role` أو `secret key` في متغير يبدأ بـ `VITE_`.
+
+## النشر مع بقاء المستودع خاصاً
+
+- تغيير المستودع إلى Private يوقف GitHub Pages تلقائياً على حساب GitHub Free الشخصي. GitHub Pages من مستودع خاص يتطلب خطة مدفوعة مؤهلة مثل GitHub Pro.
+- إذا كانت الخطة مؤهلة: افتح Settings → Pages، اختر GitHub Actions، ثم أضف Repository Variable باسم `PAGES_ENABLED` وقيمة `true`. هذا المتغير يسمح بتشغيل وظيفة النشر فقط؛ ولا يفتح ميزة Pages إذا كانت الخطة لا تدعمها.
+- إذا كنت على GitHub Free وتريد إبقاء الشيفرة خاصة مع موقع عام، اربط المستودع الخاص باستضافة خارجية مثل Vercel. النشر الخارجي مستقل عن GitHub Pages، ولا يتطلب جعل المستودع عاماً.
+- نجاح وظيفة Build يعني أن ملفات الموقع تم تجميعها والتحقق منها، ولا يعني أن الموقع أصبح منشوراً. يعرض ملخص التشغيل حالة النشر بشكل منفصل.
 
 ## نموذج الصلاحيات
 

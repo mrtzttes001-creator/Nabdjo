@@ -1,4 +1,4 @@
-name: Build and deploy Nabdjo
+name: Nabdjo CI — build and optional Pages deployment
 
 on:
   push:
@@ -12,32 +12,69 @@ permissions:
 
 jobs:
   build:
+    name: Build and verify production bundle
     runs-on: ubuntu-latest
-    env:
-      GIT_DEFAULT_HASH: sha256
     steps:
       - name: Checkout
         uses: actions/checkout@v6
         with:
           ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
+
       - name: Install dependencies
         run: npm install
+
       - name: Build production app
         run: npm run build
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+
+      - name: Verify generated site
+        run: |
+          test -s dist/index.html
+          test -d dist/assets
+          find dist/assets -maxdepth 1 -type f -name '*.js' -print -quit | grep -q .
+          find dist/assets -maxdepth 1 -type f -name '*.css' -print -quit | grep -q .
+          if grep -q '/src/main.jsx' dist/index.html; then
+            echo "The production HTML still points to the source entry instead of a bundled asset."
+            exit 1
+          fi
+
       - name: Upload Pages artifact
         if: github.event_name != 'pull_request'
         uses: actions/upload-pages-artifact@v3
         with:
           path: dist
 
+      - name: Explain build and publishing status
+        if: always()
+        env:
+          PAGES_ENABLED: ${{ vars.PAGES_ENABLED }}
+          PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
+        run: |
+          {
+            echo "## Nabdjo CI result"
+            echo "- Production build and generated-file checks: completed."
+            if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+              echo "- Website publishing: not run for pull requests."
+            elif [ "$PAGES_ENABLED" = "true" ]; then
+              echo "- Website publishing: requested; inspect the Pages deployment job below for its final result."
+            else
+              echo "- Website publishing: **not run**. The build artifact is available, but this workflow has not published a website."
+            fi
+            if [ "$PRIVATE_REPOSITORY" = "true" ]; then
+              echo "- Repository visibility: private."
+              echo "- GitHub Pages from a private repository requires an eligible paid GitHub plan (such as Pro for a personal account). On GitHub Free, Pages is unavailable for private repositories."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
   deploy:
+    name: Publish to GitHub Pages
     if: github.event_name != 'pull_request' && vars.PAGES_ENABLED == 'true'
     needs: build
     runs-on: ubuntu-latest
