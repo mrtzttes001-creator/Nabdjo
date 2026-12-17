@@ -1,0 +1,714 @@
+import { useEffect, useMemo, useState } from 'react';
+import {
+  Activity, ArrowDownLeft, ArrowLeft, ArrowUpLeft, BadgeCheck, BarChart3,
+  Bell, CalendarDays, Check, ChevronDown, ChevronLeft, CircleDollarSign,
+  Clock3, Download, Eye, FileSpreadsheet, LayoutDashboard, LogOut, Menu,
+  MoreHorizontal, Package, Plus, ReceiptText, Search, Settings, ShieldCheck,
+  ShoppingBag, Store, TrendingDown, TrendingUp, Users, Utensils, Wallet,
+  X, Zap,
+} from 'lucide-react';
+import { isSupabaseConfigured, supabase } from './lib/supabase';
+import { loadDemoData, saveDemoData } from './lib/demo';
+
+const money = (value) => new Intl.NumberFormat('ar-JO', {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 3,
+}).format(Number(value || 0)) + ' د.أ';
+
+const dateTime = (value) => new Intl.DateTimeFormat('ar-JO', {
+  timeZone: 'Asia/Amman',
+  day: '2-digit',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+}).format(new Date(value));
+
+const dateLabel = (value) => new Intl.DateTimeFormat('ar-JO', {
+  timeZone: 'Asia/Amman',
+  day: '2-digit',
+  month: 'short',
+}).format(new Date(value));
+
+const todayLabel = new Intl.DateTimeFormat('ar-JO', {
+  timeZone: 'Asia/Amman',
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+}).format(new Date());
+
+const navManager = [
+  { id: 'overview', label: 'نظرة عامة', icon: LayoutDashboard },
+  { id: 'sales', label: 'المبيعات', icon: ReceiptText },
+  { id: 'products', label: 'الأصناف', icon: Utensils },
+  { id: 'customers', label: 'العملاء', icon: Users },
+  { id: 'analytics', label: 'التحليلات', icon: BarChart3 },
+  { id: 'reports', label: 'التقارير', icon: FileSpreadsheet },
+  { id: 'settings', label: 'الإعدادات', icon: Settings },
+];
+
+const navPlatform = [
+  { id: 'platform', label: 'ملخص المنصة', icon: LayoutDashboard },
+  { id: 'restaurants', label: 'المطاعم', icon: Store },
+];
+
+function App() {
+  const [demoData, setDemoData] = useState(loadDemoData);
+  const [demoMode, setDemoMode] = useState('platform');
+  const [view, setView] = useState('platform');
+  const [session, setSession] = useState(null);
+  const [account, setAccount] = useState(null);
+  const [restaurants, setRestaurants] = useState([]);
+  const [workspace, setWorkspace] = useState({ products: [], customers: [], sales: [] });
+  const [restaurant, setRestaurant] = useState(null);
+  const [loading, setLoading] = useState(isSupabaseConfigured);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [modal, setModal] = useState('');
+  const [query, setQuery] = useState('');
+  const [mobileNav, setMobileNav] = useState(false);
+
+  useEffect(() => { saveDemoData(demoData); }, [demoData]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    const start = async () => {
+      const { data } = await supabase.auth.getSession();
+      if (!active) return;
+      if (data.session) {
+        setSession(data.session);
+        await loadAccount(data.session);
+      } else {
+        setLoading(false);
+      }
+    };
+    start().catch((err) => { setError(err.message || 'تعذر استعادة الجلسة'); setLoading(false); });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      if (nextSession) {
+        setTimeout(() => loadAccount(nextSession).catch((err) => setError(err.message)), 0);
+      } else {
+        setAccount(null);
+        setRestaurant(null);
+        setWorkspace({ products: [], customers: [], sales: [] });
+      }
+    });
+    return () => { active = false; listener.subscription.unsubscribe(); };
+  }, []);
+
+  const loadAccount = async (currentSession) => {
+    setLoading(true);
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles').select('id, full_name, role').eq('id', currentSession.user.id).single();
+    if (profileError) throw profileError;
+    setAccount({ ...profile, email: currentSession.user.email });
+    if (profile.role === 'platform_admin') {
+      const { data, error: listError } = await supabase
+        .from('restaurants').select('id, name, restaurant_type, code, status, created_at')
+        .order('created_at', { ascending: false });
+      if (listError) throw listError;
+      setRestaurants(data || []);
+      setView('platform');
+    } else {
+      const { data: membership, error: memberError } = await supabase
+        .from('restaurant_memberships')
+        .select('restaurant_id, restaurants(id, name, restaurant_type, code, status)')
+        .eq('user_id', currentSession.user.id).eq('is_active', true).limit(1).maybeSingle();
+      if (memberError) throw memberError;
+      if (!membership?.restaurants) throw new Error('هذا الحساب غير مرتبط بمطعم نشط. تواصل مع مدير المنصة.');
+      if (membership.restaurants.status !== 'active') throw new Error('حساب المطعم موقوف حالياً. تواصل مع مدير المنصة.');
+      setRestaurant(membership.restaurants);
+      await loadWorkspace(membership.restaurant_id);
+      setView('overview');
+    }
+    setLoading(false);
+  };
+
+  const loadWorkspace = async (restaurantId) => {
+    const [productsRes, customersRes, salesRes] = await Promise.all([
+      supabase.from('products').select('id, name, description, price, is_active, categories(name)').eq('restaurant_id', restaurantId).order('name'),
+      supabase.from('customers').select('id, name, phone, notes, created_at').eq('restaurant_id', restaurantId).order('created_at', { ascending: false }),
+      supabase.from('sales').select('id, customer_id, payment_method, notes, total_amount, created_at, customers(name), sale_items(id, quantity, unit_price, line_total, products(name))').eq('restaurant_id', restaurantId).order('created_at', { ascending: false }).limit(250),
+    ]);
+    const failure = productsRes.error || customersRes.error || salesRes.error;
+    if (failure) throw failure;
+    setWorkspace({
+      products: (productsRes.data || []).map((p) => ({ ...p, category: p.categories?.name || 'غير مصنف' })),
+      customers: customersRes.data || [],
+      sales: (salesRes.data || []).map((s) => ({
+        ...s,
+        customer_name: s.customers?.name || 'عميل نقدي',
+        items: (s.sale_items || []).map((i) => ({ ...i, product_name: i.products?.name || 'صنف محذوف' })),
+      })),
+    });
+  };
+
+  const updateDemo = (updater) => setDemoData((previous) => updater(structuredClone(previous)));
+  const isDemo = !isSupabaseConfigured || !session;
+  const isPlatform = isDemo ? demoMode === 'platform' : account?.role === 'platform_admin';
+  const activeWorkspace = isDemo
+    ? (demoData.workspaces[demoData.activeRestaurantId] || { products: [], customers: [], sales: [] })
+    : workspace;
+  const activeRestaurant = isDemo
+    ? demoData.restaurants.find((item) => item.id === demoData.activeRestaurantId)
+    : restaurant;
+
+  const stats = useMemo(() => {
+    const sales = activeWorkspace.sales || [];
+    const today = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Amman' });
+    const todaySales = sales.filter((sale) => new Date(sale.created_at).toLocaleDateString('en-CA', { timeZone: 'Asia/Amman' }) === today);
+    const revenueToday = todaySales.reduce((sum, sale) => sum + Number(sale.total_amount), 0);
+    const revenueAll = sales.reduce((sum, sale) => sum + Number(sale.total_amount), 0);
+    const soldUnits = sales.reduce((sum, sale) => sum + (sale.items || []).reduce((a, item) => a + Number(item.quantity), 0), 0);
+    const average = sales.length ? revenueAll / sales.length : 0;
+    const activeProducts = (activeWorkspace.products || []).filter((p) => p.is_active !== false).length;
+    return { revenueToday, revenueAll, todayCount: todaySales.length, totalCount: sales.length, soldUnits, average, activeProducts };
+  }, [activeWorkspace]);
+
+  const filteredSales = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    if (!term) return activeWorkspace.sales || [];
+    return (activeWorkspace.sales || []).filter((sale) =>
+      String(sale.id).toLowerCase().includes(term) ||
+      (sale.customer_name || '').toLowerCase().includes(term) ||
+      (sale.items || []).some((item) => (item.product_name || '').toLowerCase().includes(term))
+    );
+  }, [activeWorkspace.sales, query]);
+
+  const notify = (message) => { setNotice(message); window.setTimeout(() => setNotice(''), 3200); };
+
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    setBusy(true); setError('');
+    const form = new FormData(event.currentTarget);
+    const { data, error: loginError } = await supabase.auth.signInWithPassword({
+      email: String(form.get('email')).trim(),
+      password: String(form.get('password')),
+    });
+    if (loginError) setError('تعذر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.');
+    else { setSession(data.session); await loadAccount(data.session).catch((err) => setError(err.message)); }
+    setBusy(false);
+  };
+
+  const handleLogout = async () => {
+    if (isSupabaseConfigured && session) await supabase.auth.signOut();
+    setSession(null); setAccount(null); setRestaurant(null); setView('platform');
+    setDemoMode('platform');
+  };
+
+  const createRestaurant = async (values) => {
+    setBusy(true); setError('');
+    if (isDemo) {
+      updateDemo((data) => {
+        const id = 'demo-r' + (Date.now());
+        data.restaurants.unshift({ id, name: values.restaurantName, type: values.restaurantType, code: 'NBJ-' + String(Date.now()).slice(-4), status: 'active', created_at: new Date().toISOString() });
+        data.workspaces[id] = { products: [], customers: [], sales: [] };
+        return data;
+      });
+      notify('تم إنشاء المطعم في وضع العرض التجريبي.');
+      setModal('');
+    } else {
+      const { error: invokeError } = await supabase.functions.invoke('create-restaurant-account', {
+        body: {
+          restaurant_name: values.restaurantName,
+          restaurant_type: values.restaurantType,
+          owner_name: values.ownerName,
+          owner_email: values.ownerEmail,
+          owner_password: values.ownerPassword,
+        },
+      });
+      if (invokeError) setError(invokeError.message || 'تعذر إنشاء حساب المطعم');
+      else {
+        const { data, error: listError } = await supabase.from('restaurants')
+          .select('id, name, restaurant_type, code, status, created_at').order('created_at', { ascending: false });
+        if (listError) setError(listError.message);
+        else { setRestaurants(data || []); setModal(''); notify('تم إنشاء حساب المطعم بنجاح.'); }
+      }
+    }
+    setBusy(false);
+  };
+
+  const addCustomer = async (values) => {
+    setBusy(true); setError('');
+    if (isDemo) {
+      updateDemo((data) => {
+        const ws = data.workspaces[data.activeRestaurantId];
+        ws.customers.unshift({ id: 'c' + Date.now(), name: values.name, phone: values.phone, notes: values.notes, created_at: new Date().toISOString() });
+        return data;
+      });
+    } else {
+      const { error: insertError } = await supabase.from('customers').insert({
+        restaurant_id: restaurant.id, name: values.name, phone: values.phone || null, notes: values.notes || null,
+      });
+      if (insertError) setError(insertError.message);
+      else await loadWorkspace(restaurant.id);
+    }
+    setBusy(false);
+    if (!error) { setModal(''); notify('تمت إضافة العميل.'); }
+  };
+
+  const addProduct = async (values) => {
+    setBusy(true); setError('');
+    if (isDemo) {
+      updateDemo((data) => {
+        data.workspaces[data.activeRestaurantId].products.unshift({
+          id: 'p' + Date.now(), name: values.name, category: values.category || 'غير مصنف', price: Number(values.price), is_active: true,
+        });
+        return data;
+      });
+    } else {
+      let categoryId = null;
+      if (values.category.trim()) {
+        const { data: category, error: categoryError } = await supabase.from('categories')
+          .upsert({ restaurant_id: restaurant.id, name: values.category.trim() }, { onConflict: 'restaurant_id,name' })
+          .select('id').single();
+        if (categoryError) { setError(categoryError.message); setBusy(false); return; }
+        categoryId = category.id;
+      }
+      const { error: insertError } = await supabase.from('products').insert({
+        restaurant_id: restaurant.id, name: values.name, price: Number(values.price), category_id: categoryId,
+      });
+      if (insertError) setError(insertError.message);
+      else await loadWorkspace(restaurant.id);
+    }
+    setBusy(false);
+    if (!error) { setModal(''); notify('تمت إضافة الصنف.'); }
+  };
+
+  const addSale = async (values) => {
+    setBusy(true); setError('');
+    const product = activeWorkspace.products.find((item) => item.id === values.productId);
+    if (!product) { setError('اختر صنفاً صالحاً أولاً.'); setBusy(false); return; }
+    if (isDemo) {
+      const customer = activeWorkspace.customers.find((item) => item.id === values.customerId);
+      const quantity = Number(values.quantity);
+      const item = { product_id: product.id, product_name: product.name, quantity, unit_price: Number(product.price), line_total: quantity * Number(product.price) };
+      updateDemo((data) => {
+        data.workspaces[data.activeRestaurantId].sales.unshift({
+          id: 's' + Date.now(), customer_id: customer?.id || null, customer_name: customer?.name || 'عميل نقدي',
+          payment_method: values.paymentMethod, notes: values.notes, total_amount: item.line_total,
+          created_at: new Date().toISOString(), items: [item],
+        });
+        return data;
+      });
+    } else {
+      const { error: saleError } = await supabase.rpc('create_sale', {
+        p_restaurant_id: restaurant.id,
+        p_customer_id: values.customerId || null,
+        p_payment_method: values.paymentMethod,
+        p_notes: values.notes || null,
+        p_items: [{ product_id: product.id, quantity: Number(values.quantity) }],
+      });
+      if (saleError) setError(saleError.message);
+      else await loadWorkspace(restaurant.id);
+    }
+    setBusy(false);
+    if (!error) { setModal(''); notify('تم تسجيل عملية البيع بالتاريخ والوقت تلقائياً.'); }
+  };
+
+  const refreshRestaurants = async () => {
+    if (isDemo) return;
+    const { data, error: refreshError } = await supabase.from('restaurants')
+      .select('id, name, restaurant_type, code, status, created_at').order('created_at', { ascending: false });
+    if (refreshError) setError(refreshError.message); else setRestaurants(data || []);
+  };
+
+  const changeRestaurantStatus = async (item) => {
+    if (isDemo) {
+      updateDemo((data) => {
+        const target = data.restaurants.find((r) => r.id === item.id);
+        if (target) target.status = target.status === 'active' ? 'paused' : 'active';
+        return data;
+      });
+      return;
+    }
+    const nextStatus = item.status === 'active' ? 'paused' : 'active';
+    const { error: updateError } = await supabase.from('restaurants').update({ status: nextStatus }).eq('id', item.id);
+    if (updateError) setError(updateError.message);
+    else refreshRestaurants();
+  };
+
+  const exportCsv = () => {
+    const rows = [['رقم العملية', 'العميل', 'الإجمالي بالدينار', 'طريقة الدفع', 'التاريخ والوقت بتوقيت الأردن']];
+    (activeWorkspace.sales || []).forEach((sale) => rows.push([
+      sale.id, sale.customer_name || 'عميل نقدي', sale.total_amount, sale.payment_method === 'card' ? 'بطاقة' : 'نقداً', dateTime(sale.created_at),
+    ]));
+    const csv = '\uFEFF' + rows.map((row) => row.map((cell) => '"' + String(cell ?? '').replaceAll('"', '""') + '"').join(',')).join('\n');
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8;' }));
+    const link = document.createElement('a'); link.href = url; link.download = 'nabdjo-sales.csv'; link.click(); URL.revokeObjectURL(url);
+  };
+
+  if (loading) return <div className="screen-center"><div className="loader" /><p>جارٍ تجهيز مساحة العمل…</p></div>;
+
+  if (isSupabaseConfigured && !session && !isDemo) return null;
+  if (isSupabaseConfigured && !session && !account) return (
+    <LoginScreen onSubmit={handleLogin} busy={busy} error={error} />
+  );
+  if (isSupabaseConfigured && session && !account) return <div className="screen-center"><div className="loader" /><p>جارٍ تحميل الحساب…</p></div>;
+
+  const nav = isPlatform ? navPlatform : navManager;
+  const pageTitle = (navManager.concat(navPlatform).find((item) => item.id === view) || {}).label || 'نظرة عامة';
+  const dataForDashboard = activeWorkspace;
+  const noRestaurant = !isPlatform && !activeRestaurant;
+
+  return (
+    <div className="app-shell">
+      <aside className={'sidebar ' + (mobileNav ? 'sidebar-open' : '')}>
+        <div className="brand-lockup">
+          <div className="brand-mark"><Activity size={21} strokeWidth={2.5} /></div>
+          <div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div>
+          <button className="icon-button sidebar-close" onClick={() => setMobileNav(false)} aria-label="إغلاق القائمة"><X size={18} /></button>
+        </div>
+        <div className="workspace-tag"><span className="status-dot" />{isPlatform ? 'إدارة المنصة' : (activeRestaurant?.name || 'مساحة المطعم')}</div>
+        <div className="nav-caption">القائمة الرئيسية</div>
+        <nav className="side-nav">
+          {nav.map((item) => {
+            const Icon = item.icon;
+            return <button key={item.id} className={'nav-item ' + (view === item.id ? 'active' : '')} onClick={() => { setView(item.id); setMobileNav(false); }}>
+              <Icon size={18} /><span>{item.label}</span>{view === item.id && <span className="nav-active-dot" />}
+            </button>;
+          })}
+        </nav>
+        {!isPlatform && <div className="sidebar-tip"><div className="tip-icon"><Zap size={17} /></div><strong>قرار أفضل يبدأ ببيانات أوضح</strong><p>تابع مبيعاتك وأداء أصنافك من مكان واحد.</p></div>}
+        <div className="sidebar-bottom">
+          <div className="user-card">
+            <div className="avatar">{(account?.full_name || (isPlatform ? 'م' : 'ص')).slice(0, 1)}</div>
+            <div className="user-meta"><strong>{account?.full_name || (isPlatform ? 'مدير المنصة' : 'مدير المطعم')}</strong><span>{account?.email || (isPlatform ? 'حساب تجريبي' : 'مساحة تجريبية')}</span></div>
+            <button className="icon-button" onClick={handleLogout} aria-label="تسجيل الخروج"><LogOut size={16} /></button>
+          </div>
+        </div>
+      </aside>
+
+      <main className="main-area">
+        <header className="topbar">
+          <button className="icon-button mobile-menu" onClick={() => setMobileNav(true)} aria-label="فتح القائمة"><Menu size={20} /></button>
+          <div className="breadcrumb"><span>Nabdjo</span><ChevronLeft size={14} /><strong>{pageTitle}</strong></div>
+          <div className="topbar-actions">
+            {isDemo && <span className="demo-pill"><span /> وضع تجريبي</span>}
+            <div className="date-chip"><CalendarDays size={15} /><span>{todayLabel}</span></div>
+            <button className="icon-button notification-button" aria-label="التنبيهات"><Bell size={18} /><i /></button>
+            {isDemo && <div className="mode-switch">
+              <button className={demoMode === 'platform' ? 'selected' : ''} onClick={() => { setDemoMode('platform'); setView('platform'); }}>المنصة</button>
+              <button className={demoMode === 'restaurant' ? 'selected' : ''} onClick={() => { setDemoMode('restaurant'); setView('overview'); }}>مطعم</button>
+            </div>}
+          </div>
+        </header>
+
+        {error && <div className="inline-alert"><ShieldCheck size={17} /><span>{error}</span><button onClick={() => setError('')}><X size={15} /></button></div>}
+        {notice && <div className="toast"><Check size={17} />{notice}</div>}
+
+        {isPlatform && <PlatformPage
+          view={view} restaurants={isDemo ? demoData.restaurants : restaurants}
+          isDemo={isDemo} onCreate={() => { setError(''); setModal('restaurant'); }}
+          onToggle={changeRestaurantStatus} onRefresh={refreshRestaurants}
+        />}
+        {!isPlatform && !noRestaurant && <RestaurantPage
+          view={view} restaurant={activeRestaurant} workspace={dataForDashboard} stats={stats}
+          sales={filteredSales} query={query} setQuery={setQuery}
+          onAdd={(type) => { setError(''); setModal(type); }}
+          onExport={exportCsv} onRefresh={() => isDemo ? null : loadWorkspace(restaurant.id)}
+        />}
+      </main>
+
+      {mobileNav && <button className="mobile-scrim" onClick={() => setMobileNav(false)} aria-label="إغلاق القائمة" />}
+      {modal && <Modal title={modal === 'restaurant' ? 'إضافة مطعم جديد' : modal === 'product' ? 'إضافة صنف جديد' : modal === 'customer' ? 'إضافة عميل جديد' : 'تسجيل عملية بيع'} onClose={() => setModal('')}>
+        {modal === 'restaurant' && <RestaurantForm busy={busy} onSubmit={createRestaurant} />}
+        {modal === 'product' && <ProductForm busy={busy} onSubmit={addProduct} />}
+        {modal === 'customer' && <CustomerForm busy={busy} onSubmit={addCustomer} />}
+        {modal === 'sale' && <SaleForm busy={busy} products={activeWorkspace.products} customers={activeWorkspace.customers} onSubmit={addSale} />}
+      </Modal>}
+    </div>
+  );
+}
+
+function LoginScreen({ onSubmit, busy, error }) {
+  return <div className="login-shell">
+    <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
+    <div className="login-card">
+      <div className="login-icon"><ShieldCheck size={24} /></div>
+      <p className="eyebrow">مساحة عمل آمنة</p>
+      <h1>مرحباً بعودتك</h1>
+      <p className="muted">سجّل الدخول للوصول إلى لوحة إدارة مطعمك.</p>
+      <form onSubmit={onSubmit} className="form-stack">
+        <label>البريد الإلكتروني<input name="email" type="email" required autoComplete="username" placeholder="name@restaurant.com" /></label>
+        <label>كلمة المرور<input name="password" type="password" required autoComplete="current-password" placeholder="أدخل كلمة المرور" /></label>
+        {error && <div className="form-error">{error}</div>}
+        <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ التحقق…' : 'تسجيل الدخول'}<ArrowLeft size={17} /></button>
+      </form>
+      <div className="login-foot"><ShieldCheck size={15} /> الدخول متاح للحسابات التي أنشأها مدير المنصة فقط.</div>
+    </div>
+    <div className="login-bottom">Nabdjo · Restaurant Management Platform</div>
+  </div>;
+}
+
+function PlatformPage({ view, restaurants, isDemo, onCreate, onToggle, onRefresh }) {
+  const active = restaurants.filter((item) => item.status === 'active').length;
+  const paused = restaurants.length - active;
+  const content = view === 'restaurants' ? 'restaurants' : 'platform';
+  return <div className="page-wrap">
+    <div className="page-heading">
+      <div><p className="eyebrow">مركز التحكم المركزي</p><h1>{content === 'restaurants' ? 'إدارة المطاعم' : 'نظرة عامة على المنصة'}</h1><p className="muted">{content === 'restaurants' ? 'إنشاء الحسابات ومتابعة حالة المطاعم المسجلة.' : 'صورة سريعة عن شبكة المطاعم وإجمالي الحسابات.'}</p></div>
+      <div className="heading-actions"><button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button><button className="primary-button" onClick={onCreate}><Plus size={17} /> إضافة مطعم</button></div>
+    </div>
+    <div className="metric-grid platform-metrics">
+      <MetricCard icon={Store} label="إجمالي المطاعم" value={restaurants.length} foot="جميع الحسابات المسجلة" tone="blue" />
+      <MetricCard icon={BadgeCheck} label="حسابات نشطة" value={active} foot="تعمل حالياً" tone="green" />
+      <MetricCard icon={Clock3} label="حسابات موقوفة" value={paused} foot="لا يمكنها الدخول" tone="amber" />
+      <MetricCard icon={ShieldCheck} label="فصل الحسابات" value="مفعّل" foot="عزل مستقل لكل مطعم" tone="purple" />
+    </div>
+    <section className="panel">
+      <div className="panel-header"><div><h2>المطاعم المسجلة</h2><p>كل مطعم يمتلك مساحة وبيانات مستقلة.</p></div><span className="count-pill">{restaurants.length} مطاعم</span></div>
+      <RestaurantTable restaurants={restaurants} onToggle={onToggle} />
+    </section>
+    <div className="platform-note"><ShieldCheck size={18} /><div><strong>{isDemo ? 'أنت تستعرض بيانات توضيحية' : 'حساب مدير المنصة'}</strong><p>{isDemo ? 'التغييرات هنا تحفظ محلياً على هذا الجهاز فقط، ولا تنشئ حسابات دخول حقيقية.' : 'عمليات إنشاء الحسابات الحقيقية تتم عبر وظيفة خادمية محمية.'}</p></div></div>
+  </div>;
+}
+
+function RestaurantPage({ view, restaurant, workspace, stats, sales, query, setQuery, onAdd, onExport }) {
+  const title = navManager.find((item) => item.id === view)?.label || 'نظرة عامة';
+  return <div className="page-wrap">
+    <div className="page-heading">
+      <div><p className="eyebrow">{restaurant?.name || 'مساحة المطعم'}</p><h1>{view === 'overview' ? 'مرحباً بك في لوحة مطعمك' : title}</h1><p className="muted">{view === 'overview' ? 'هذه نظرة مركزة على حركة العمل وأداء المطعم.' : 'إدارة منظمة تساعدك على متابعة التفاصيل اليومية.'}</p></div>
+      <div className="heading-actions">
+        {view !== 'settings' && <button className="primary-button" onClick={() => onAdd(view === 'products' ? 'product' : view === 'customers' ? 'customer' : 'sale')}><Plus size={17} />{view === 'products' ? 'إضافة صنف' : view === 'customers' ? 'إضافة عميل' : 'تسجيل بيع'}</button>}
+        {view === 'reports' && <button className="secondary-button" onClick={onExport}><Download size={16} />تصدير CSV</button>}
+      </div>
+    </div>
+    {view === 'overview' && <Overview workspace={workspace} stats={stats} onAdd={onAdd} />}
+    {view === 'sales' && <SalesPage sales={sales} query={query} setQuery={setQuery} onAdd={onAdd} />}
+    {view === 'products' && <ProductsPage products={workspace.products} onAdd={onAdd} />}
+    {view === 'customers' && <CustomersPage customers={workspace.customers} sales={workspace.sales} onAdd={onAdd} />}
+    {view === 'analytics' && <AnalyticsPage workspace={workspace} />}
+    {view === 'reports' && <ReportsPage sales={workspace.sales} onExport={onExport} />}
+    {view === 'settings' && <SettingsPage restaurant={restaurant} />}
+  </div>;
+}
+
+function MetricCard({ icon: Icon, label, value, foot, tone = 'blue', trend }) {
+  return <div className="metric-card">
+    <div className={'metric-icon ' + tone}><Icon size={19} /></div>
+    <div className="metric-label">{label}</div>
+    <div className="metric-value">{value}</div>
+    <div className="metric-foot">{trend && <span className="trend-up"><TrendingUp size={13} />{trend}</span>}{foot}</div>
+  </div>;
+}
+
+function Overview({ workspace, stats, onAdd }) {
+  const max = Math.max(1, ...(workspace.sales || []).slice(0, 7).map((s) => Number(s.total_amount)));
+  const chart = [...(workspace.sales || [])].slice(0, 7).reverse();
+  const best = getBestProducts(workspace.sales || []);
+  return <>
+    <div className="metric-grid">
+      <MetricCard icon={Wallet} label="مبيعات اليوم" value={money(stats.revenueToday)} foot="إجمالي ما سُجل اليوم" tone="blue" trend="+8.4%" />
+      <MetricCard icon={ReceiptText} label="عمليات اليوم" value={stats.todayCount} foot="عمليات بيع مسجلة" tone="green" />
+      <MetricCard icon={ShoppingBag} label="المنتجات المباعة" value={stats.soldUnits} foot="إجمالي الكميات المسجلة" tone="amber" />
+      <MetricCard icon={CircleDollarSign} label="متوسط الفاتورة" value={money(stats.average)} foot="لكل عملية بيع" tone="purple" />
+    </div>
+    <div className="dashboard-grid">
+      <section className="panel chart-panel">
+        <div className="panel-header"><div><h2>حركة المبيعات الأخيرة</h2><p>قيمة آخر عمليات البيع المسجلة.</p></div><span className="soft-tag"><Activity size={13} /> مباشر من السجل</span></div>
+        {chart.length ? <div className="sales-bars">{chart.map((sale, index) => <div className="bar-column" key={sale.id}>
+          <span className="bar-value">{money(sale.total_amount).replace(' د.أ', '')}</span>
+          <div className="bar-track"><div className="bar-fill" style={{ height: (Math.max(10, Number(sale.total_amount) / max * 100)) + '%' }} /></div>
+          <span className="bar-label">{dateLabel(sale.created_at)}</span>
+        </div>)}</div> : <EmptyState title="لا توجد مبيعات بعد" text="سجّل أول عملية بيع لتظهر الحركة هنا." />}
+      </section>
+      <section className="panel quick-panel">
+        <div className="panel-header"><div><h2>إجراءات سريعة</h2><p>اختصر خطوات العمل اليومية.</p></div></div>
+        <button className="quick-action" onClick={() => onAdd('sale')}><span className="quick-icon orange"><ReceiptText size={18} /></span><span><strong>تسجيل عملية بيع</strong><small>أضف صنفاً وكمية خلال ثوانٍ</small></span><ChevronLeft size={17} /></button>
+        <button className="quick-action" onClick={() => onAdd('product')}><span className="quick-icon green"><Utensils size={18} /></span><span><strong>إضافة صنف جديد</strong><small>حدّث قائمة الأصناف والأسعار</small></span><ChevronLeft size={17} /></button>
+        <button className="quick-action" onClick={() => onAdd('customer')}><span className="quick-icon blue"><Users size={18} /></span><span><strong>إضافة عميل</strong><small>احتفظ ببيانات العملاء</small></span><ChevronLeft size={17} /></button>
+      </section>
+    </div>
+    <section className="panel">
+      <div className="panel-header"><div><h2>أكثر الأصناف مبيعاً</h2><p>حسب الكميات المسجلة في عمليات البيع.</p></div><span className="text-link">ملخص الأداء</span></div>
+      <TopProducts products={best.slice(0, 5)} />
+    </section>
+    <section className="panel recent-panel">
+      <div className="panel-header"><div><h2>أحدث المبيعات</h2><p>آخر العمليات التي تم تسجيلها.</p></div><span className="count-pill">{workspace.sales.length} عملية</span></div>
+      <SalesTable sales={(workspace.sales || []).slice(0, 5)} />
+    </section>
+  </>;
+}
+
+function SalesPage({ sales, query, setQuery, onAdd }) {
+  return <section className="panel">
+    <div className="panel-header list-header"><div><h2>سجل المبيعات</h2><p>كل عملية تحفظ بتاريخها ووقتها الأصليين.</p></div><div className="list-tools"><div className="search-box"><Search size={16} /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="ابحث برقم العملية أو العميل…" /></div><button className="primary-button" onClick={() => onAdd('sale')}><Plus size={16} />بيع جديد</button></div></div>
+    <SalesTable sales={sales} showItems />
+  </section>;
+}
+
+function ProductsPage({ products, onAdd }) {
+  return <section className="panel">
+    <div className="panel-header"><div><h2>قائمة الأصناف</h2><p>أضف أصنافك وحدد التصنيف والسعر المناسب.</p></div><button className="primary-button" onClick={() => onAdd('product')}><Plus size={16} />إضافة صنف</button></div>
+    {products.length ? <div className="product-grid">{products.map((product, index) => <div className="product-card" key={product.id}>
+      <div className={'product-art art-' + (index % 5)}><Utensils size={25} /><span>{product.category || 'عام'}</span></div>
+      <div className="product-info"><div><strong>{product.name}</strong><small>{product.category || 'غير مصنف'}</small></div><b>{money(product.price)}</b></div>
+      <div className="product-status"><span className="status-dot" />{product.is_active === false ? 'غير نشط' : 'متاح للبيع'}</div>
+    </div>)}</div> : <EmptyState title="قائمة الأصناف فارغة" text="ابدأ بإضافة الأطباق والمشروبات التي يقدمها مطعمك." />}
+  </section>;
+}
+
+function CustomersPage({ customers, sales, onAdd }) {
+  const orderCount = (id) => sales.filter((sale) => sale.customer_id === id).length;
+  const amount = (id) => sales.filter((sale) => sale.customer_id === id).reduce((sum, sale) => sum + Number(sale.total_amount), 0);
+  return <section className="panel">
+    <div className="panel-header"><div><h2>قاعدة العملاء</h2><p>سجل العملاء المرتبطين بمشترياتهم المسجلة.</p></div><button className="primary-button" onClick={() => onAdd('customer')}><Plus size={16} />إضافة عميل</button></div>
+    {customers.length ? <div className="table-wrap"><table><thead><tr><th>العميل</th><th>رقم الهاتف</th><th>عدد المشتريات</th><th>إجمالي المشتريات</th><th>تاريخ الإضافة</th></tr></thead><tbody>
+      {customers.map((customer, index) => <tr key={customer.id}><td><div className="table-person"><span className={'mini-avatar avatar-' + (index % 4)}>{customer.name.slice(0, 1)}</span><strong>{customer.name}</strong></div></td><td dir="ltr">{customer.phone || '—'}</td><td>{orderCount(customer.id)}</td><td className="amount-cell">{money(amount(customer.id))}</td><td>{customer.created_at ? dateLabel(customer.created_at) : '—'}</td></tr>)}
+    </tbody></table></div> : <EmptyState title="لا يوجد عملاء مسجلون" text="يمكنك إضافة بيانات العميل وربطها بعمليات البيع عند الحاجة." />}
+  </section>;
+}
+
+function AnalyticsPage({ workspace }) {
+  const best = getBestProducts(workspace.sales || []);
+  const sales = workspace.sales || [];
+  const daily = new Map();
+  sales.forEach((sale) => {
+    const key = dateLabel(sale.created_at);
+    daily.set(key, (daily.get(key) || 0) + Number(sale.total_amount));
+  });
+  const dailyRows = [...daily.entries()].slice(0, 7);
+  const max = Math.max(1, ...dailyRows.map(([, amount]) => amount));
+  return <>
+    <div className="metric-grid">
+      <MetricCard icon={Wallet} label="إجمالي المبيعات" value={money(sales.reduce((sum, sale) => sum + Number(sale.total_amount), 0))} foot="كل العمليات المسجلة" tone="blue" />
+      <MetricCard icon={ReceiptText} label="عدد العمليات" value={sales.length} foot="سجل المبيعات" tone="green" />
+      <MetricCard icon={Users} label="العملاء المسجلون" value={workspace.customers.length} foot="قاعدة العملاء" tone="amber" />
+      <MetricCard icon={Package} label="الأصناف النشطة" value={workspace.products.filter((p) => p.is_active !== false).length} foot="في قائمة البيع" tone="purple" />
+    </div>
+    <div className="dashboard-grid analytics-grid">
+      <section className="panel"><div className="panel-header"><div><h2>توزيع المبيعات حسب اليوم</h2><p>إجمالي القيم لكل يوم ظاهر في السجل.</p></div></div>
+        {dailyRows.length ? <div className="daily-bars">{dailyRows.map(([label, value]) => <div className="daily-row" key={label}><span>{label}</span><div className="daily-track"><i style={{ width: (value / max * 100) + '%' }} /></div><b>{money(value)}</b></div>) : <EmptyState title="لا تتوفر بيانات كافية" text="سجّل عمليات البيع لبدء التحليل." />}
+      </section>
+      <section className="panel"><div className="panel-header"><div><h2>ترتيب الأصناف</h2><p>بحسب عدد الوحدات المباعة.</p></div></div><TopProducts products={best} /></section>
+    </div>
+  </>;
+}
+
+function ReportsPage({ sales, onExport }) {
+  const total = sales.reduce((sum, sale) => sum + Number(sale.total_amount), 0);
+  const card = sales.filter((sale) => sale.payment_method === 'card').reduce((sum, sale) => sum + Number(sale.total_amount), 0);
+  return <div className="report-grid">
+    <div className="report-intro"><div className="report-icon"><FileSpreadsheet size={24} /></div><p className="eyebrow">تقارير المطعم</p><h2>بياناتك جاهزة للمراجعة</h2><p>تصدير سجل المبيعات بصيغة CSV متوافقة مع Excel، مع تضمين التاريخ والوقت بتوقيت الأردن.</p><button className="primary-button" onClick={onExport}><Download size={17} />تصدير سجل المبيعات</button></div>
+    <div className="report-summary"><div><span>إجمالي القيمة المسجلة</span><strong>{money(total)}</strong></div><div><span>عدد عمليات البيع</span><strong>{sales.length}</strong></div><div><span>مبيعات البطاقات</span><strong>{money(card)}</strong></div><div><span>مبيعات النقد</span><strong>{money(total - card)}</strong></div></div>
+  </div>;
+}
+
+function SettingsPage({ restaurant }) {
+  return <section className="panel settings-panel">
+    <div className="panel-header"><div><h2>بيانات مساحة المطعم</h2><p>معلومات التعريف الأساسية للحساب.</p></div><span className="soft-tag"><ShieldCheck size={14} />محمي</span></div>
+    <div className="settings-list"><div><span>اسم المطعم</span><strong>{restaurant?.name || '—'}</strong></div><div><span>نوع النشاط</span><strong>{restaurant?.restaurant_type || restaurant?.type || '—'}</strong></div><div><span>الرقم التعريفي</span><strong dir="ltr">{restaurant?.code || '—'}</strong></div><div><span>المنطقة الزمنية</span><strong>Asia/Amman · الأردن</strong></div><div><span>حالة الحساب</span><strong className="status-text">{restaurant?.status === 'active' ? 'نشط' : 'موقوف'}</strong></div></div>
+    <div className="settings-hint">في الإصدار الأول، تعديل بيانات الحساب يتم من خلال مدير المنصة لضمان صحة بيانات المطعم وسلامة الصلاحيات.</div>
+  </section>;
+}
+
+function getBestProducts(sales) {
+  const totals = new Map();
+  sales.forEach((sale) => (sale.items || []).forEach((item) => {
+    const name = item.product_name || item.products?.name || 'صنف';
+    const current = totals.get(name) || { name, quantity: 0, revenue: 0 };
+    current.quantity += Number(item.quantity);
+    current.revenue += Number(item.line_total || Number(item.quantity) * Number(item.unit_price));
+    totals.set(name, current);
+  }));
+  return [...totals.values()].sort((a, b) => b.quantity - a.quantity);
+}
+
+function TopProducts({ products }) {
+  if (!products.length) return <EmptyState title="لا توجد مبيعات أصناف" text="ستظهر هنا الأصناف بعد تسجيل المبيعات." />;
+  const max = Math.max(1, ...products.map((item) => item.quantity));
+  return <div className="top-products">{products.map((item, index) => <div className="top-product-row" key={item.name}><span className="rank">{String(index + 1).padStart(2, '0')}</span><div className="top-product-name"><strong>{item.name}</strong><div className="rank-track"><i style={{ width: (item.quantity / max * 100) + '%' }} /></div></div><span className="product-qty">{item.quantity} قطعة</span><b>{money(item.revenue)}</b></div>)}</div>;
+}
+
+function SalesTable({ sales, showItems = false }) {
+  if (!sales.length) return <EmptyState title="لا توجد عمليات بيع" text="ستظهر عمليات البيع هنا فور تسجيلها." />;
+  return <div className="table-wrap"><table><thead><tr><th>رقم العملية</th><th>العميل</th>{showItems && <th>الأصناف</th>}<th>التاريخ والوقت</th><th>طريقة الدفع</th><th>الإجمالي</th></tr></thead><tbody>
+    {sales.map((sale) => <tr key={sale.id}><td><span className="sale-id">#{String(sale.id).slice(-6)}</span></td><td>{sale.customer_name || 'عميل نقدي'}</td>{showItems && <td>{(sale.items || []).map((item) => item.product_name + ' × ' + item.quantity).join('، ') || '—'}</td>}<td><span className="date-cell"><Clock3 size={13} />{dateTime(sale.created_at)}</span></td><td><span className={'payment-tag ' + (sale.payment_method === 'card' ? 'card' : 'cash')}>{sale.payment_method === 'card' ? 'بطاقة' : 'نقداً'}</span></td><td className="amount-cell">{money(sale.total_amount)}</td></tr>)}
+  </tbody></table></div>;
+}
+
+function RestaurantTable({ restaurants, onToggle }) {
+  if (!restaurants.length) return <EmptyState title="لا توجد مطاعم بعد" text="أنشئ أول حساب مطعم لبدء استخدام المنصة." />;
+  return <div className="table-wrap"><table><thead><tr><th>المطعم</th><th>نوع النشاط</th><th>الرقم التعريفي</th><th>تاريخ الإنشاء</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>
+    {restaurants.map((item, index) => <tr key={item.id}><td><div className="table-person"><span className={'restaurant-avatar rest-' + (index % 4)}><Store size={16} /></span><strong>{item.name}</strong></div></td><td>{item.restaurant_type || item.type || 'عام'}</td><td><span className="code-pill" dir="ltr">{item.code || '—'}</span></td><td>{item.created_at ? dateLabel(item.created_at) : '—'}</td><td><span className={'status-badge ' + (item.status === 'active' ? 'active' : 'paused')}><i />{item.status === 'active' ? 'نشط' : 'موقوف'}</span></td><td><button className="table-action" onClick={() => onToggle(item)}>{item.status === 'active' ? 'إيقاف' : 'تفعيل'}</button></td></tr>)}
+  </tbody></table></div>;
+}
+
+function EmptyState({ title, text }) {
+  return <div className="empty-state"><div className="empty-icon"><Package size={22} /></div><strong>{title}</strong><p>{text}</p></div>;
+}
+
+function Modal({ title, onClose, children }) {
+  return <div className="modal-backdrop" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
+    <div className="modal-card"><div className="modal-heading"><div><p className="eyebrow">Nabdjo</p><h2>{title}</h2></div><button className="icon-button" onClick={onClose}><X size={19} /></button></div>{children}</div>
+  </div>;
+}
+
+function Field({ label, children }) { return <label className="form-field"><span>{label}</span>{children}</label>; }
+
+function RestaurantForm({ onSubmit, busy }) {
+  const [restaurantName, setName] = useState('');
+  const [restaurantType, setType] = useState('مطعم عام');
+  const [ownerName, setOwner] = useState('');
+  const [ownerEmail, setEmail] = useState('');
+  const [ownerPassword, setPassword] = useState('');
+  const submit = (event) => { event.preventDefault(); onSubmit({ restaurantName, restaurantType, ownerName, ownerEmail, ownerPassword }); };
+  return <form className="form-stack modal-form" onSubmit={submit}>
+    <Field label="اسم المطعم"><input value={restaurantName} onChange={(e) => setName(e.target.value)} required maxLength="90" placeholder="مثال: مطعم مذاق البلد" /></Field>
+    <Field label="نوع النشاط"><select value={restaurantType} onChange={(e) => setType(e.target.value)}><option>مطعم عام</option><option>وجبات سريعة</option><option>شاورما</option><option>بيتزا ومخبوزات</option><option>برغر</option><option>دجاج وبروستد</option><option>مقهى</option><option>حلويات</option><option>نشاط آخر</option></select></Field>
+    <div className="form-divider">بيانات مدير المطعم</div>
+    <Field label="اسم المسؤول"><input value={ownerName} onChange={(e) => setOwner(e.target.value)} required maxLength="90" placeholder="الاسم الكامل" /></Field>
+    {!isSupabaseConfigured ? <p className="form-hint">وضع العرض التجريبي لا ينشئ بيانات دخول حقيقية.</p> : <>
+      <Field label="البريد الإلكتروني (اسم الدخول)"><input type="email" value={ownerEmail} onChange={(e) => setEmail(e.target.value)} required placeholder="manager@restaurant.com" /></Field>
+      <Field label="كلمة مرور مؤقتة"><input type="password" value={ownerPassword} onChange={(e) => setPassword(e.target.value)} minLength="10" required placeholder="10 أحرف على الأقل" /></Field>
+    </>}
+    <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ الإنشاء…' : 'إنشاء حساب المطعم'}<ArrowLeft size={17} /></button>
+  </form>;
+}
+
+function ProductForm({ onSubmit, busy }) {
+  const [name, setName] = useState('');
+  const [category, setCategory] = useState('الشاورما');
+  const [price, setPrice] = useState('');
+  return <form className="form-stack modal-form" onSubmit={(e) => { e.preventDefault(); onSubmit({ name, category, price }); }}>
+    <Field label="اسم الصنف"><input value={name} onChange={(e) => setName(e.target.value)} required maxLength="90" placeholder="مثال: شاورما عربي" /></Field>
+    <Field label="التصنيف"><input value={category} onChange={(e) => setCategory(e.target.value)} maxLength="50" placeholder="مثال: المقبلات" list="category-options" /><datalist id="category-options"><option value="الشاورما" /><option value="الدجاج والبروستد" /><option value="البرغر" /><option value="البيتزا" /><option value="المقبلات" /><option value="المشروبات" /></datalist></Field>
+    <Field label="سعر البيع (دينار أردني)"><input type="number" value={price} onChange={(e) => setPrice(e.target.value)} min="0.001" max="99999" step="0.001" required placeholder="0.000" /></Field>
+    <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ الحفظ…' : 'حفظ الصنف'}<Check size={17} /></button>
+  </form>;
+}
+
+function CustomerForm({ onSubmit, busy }) {
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [notes, setNotes] = useState('');
+  return <form className="form-stack modal-form" onSubmit={(e) => { e.preventDefault(); onSubmit({ name, phone, notes }); }}>
+    <Field label="اسم العميل"><input value={name} onChange={(e) => setName(e.target.value)} required maxLength="90" placeholder="الاسم الكامل" /></Field>
+    <Field label="رقم الهاتف"><input value={phone} onChange={(e) => setPhone(e.target.value)} maxLength="24" dir="ltr" placeholder="07XXXXXXXX" /></Field>
+    <Field label="ملاحظات (اختياري)"><textarea value={notes} onChange={(e) => setNotes(e.target.value)} rows="3" maxLength="500" placeholder="أي معلومات تساعدك في خدمة العميل…" /></Field>
+    <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ الحفظ…' : 'حفظ العميل'}<Check size={17} /></button>
+  </form>;
+}
+
+function SaleForm({ onSubmit, busy, products, customers }) {
+  const [productId, setProductId] = useState(products[0]?.id || '');
+  const [quantity, setQuantity] = useState('1');
+  const [customerId, setCustomerId] = useState('');
+  const [paymentMethod, setPayment] = useState('cash');
+  const [notes, setNotes] = useState('');
+  const product = products.find((p) => p.id === productId);
+  const total = Number(product?.price || 0) * Number(quantity || 0);
+  return <form className="form-stack modal-form" onSubmit={(e) => { e.preventDefault(); onSubmit({ productId, quantity, customerId, paymentMethod, notes }); }}>
+    {!products.length && <div className="form-error">أضف صنفاً واحداً على الأقل قبل تسجيل البيع.</div>}
+    <Field label="الصنف"><select value={productId} onChange={(e) => setProductId(e.target.value)} required>{products.filter((p) => p.is_active !== false).map((p) => <option key={p.id} value={p.id}>{p.name} · {money(p.price)}</option>)}</select></Field>
+    <div className="form-two"><Field label="الكمية"><input type="number" value={quantity} onChange={(e) => setQuantity(e.target.value)} min="1" max="10000" step="1" required /></Field><Field label="طريقة الدفع"><select value={paymentMethod} onChange={(e) => setPayment(e.target.value)}><option value="cash">نقداً</option><option value="card">بطاقة</option><option value="other">أخرى</option></select></Field></div>
+    <Field label="العميل (اختياري)"><select value={customerId} onChange={(e) => setCustomerId(e.target.value)}><option value="">عميل نقدي / غير مسجل</option>{customers.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></Field>
+    <Field label="ملاحظة (اختياري)"><input value={notes} onChange={(e) => setNotes(e.target.value)} maxLength="250" placeholder="تفاصيل إضافية" /></Field>
+    <div className="sale-total"><span>الإجمالي</span><strong>{money(total)}</strong><small>يُسجل التاريخ والوقت تلقائياً بتوقيت الأردن.</small></div>
+    <button className="primary-button full-button" type="submit" disabled={busy || !products.length || total <= 0}>{busy ? 'جارٍ التسجيل…' : 'حفظ عملية البيع'}<Check size={17} /></button>
+  </form>;
+}
+
+export default App;
