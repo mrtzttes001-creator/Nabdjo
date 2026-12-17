@@ -742,7 +742,16 @@ function RestaurantForm({ onSubmit, busy }) {
   const [ownerName, setOwner] = useState('');
   const [ownerEmail, setEmail] = useState('');
   const [ownerPassword, setPassword] = useState('');
-  const submit = (event) => { event.preventDefault(); onSubmit({ restaurantName, restaurantType, ownerName, ownerEmail, ownerPassword }); };
+  const [passwordError, setPasswordError] = useState('');
+  const submit = (event) => {
+    event.preventDefault();
+    if (isSupabaseConfigured && (ownerPassword.length < 12 || ownerPassword.length > 128)) {
+      setPasswordError('كلمة المرور المؤقتة يجب أن تكون بين 12 و128 حرفاً. أدخل كلمة مرور أطول ثم حاول مجدداً.');
+      return;
+    }
+    setPasswordError('');
+    onSubmit({ restaurantName, restaurantType, ownerName, ownerEmail, ownerPassword });
+  };
   return <form className="form-stack modal-form" onSubmit={submit}>
     <Field label="اسم المطعم"><input value={restaurantName} onChange={(e) => setName(e.target.value)} required maxLength="90" placeholder="مثال: مطعم مذاق البلد" /></Field>
     <Field label="نوع النشاط"><select value={restaurantType} onChange={(e) => setType(e.target.value)}><option>مطعم عام</option><option>وجبات سريعة</option><option>شاورما</option><option>بيتزا ومخبوزات</option><option>برغر</option><option>دجاج وبروستد</option><option>مقهى</option><option>حلويات</option><option>نشاط آخر</option></select></Field>
@@ -750,7 +759,8 @@ function RestaurantForm({ onSubmit, busy }) {
     <Field label="اسم المسؤول"><input value={ownerName} onChange={(e) => setOwner(e.target.value)} required maxLength="90" placeholder="الاسم الكامل" /></Field>
     {!isSupabaseConfigured ? <p className="form-hint">وضع العرض التجريبي لا ينشئ بيانات دخول حقيقية.</p> : <>
       <Field label="البريد الإلكتروني (اسم الدخول)"><input type="email" value={ownerEmail} onChange={(e) => setEmail(e.target.value)} required placeholder="manager@restaurant.com" /></Field>
-      <Field label="كلمة مرور مؤقتة"><input type="password" value={ownerPassword} onChange={(e) => setPassword(e.target.value)} minLength="12" required placeholder="12 حرفاً على الأقل" /></Field>
+      <Field label="كلمة مرور مؤقتة"><input type="password" value={ownerPassword} onChange={(e) => { setPassword(e.target.value); setPasswordError(''); }} minLength="12" maxLength="128" required autoComplete="new-password" placeholder="12 حرفاً على الأقل" /></Field>
+      {passwordError && <p className="form-error" role="alert">{passwordError}</p>}
     </>}
     <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ الإنشاء…' : 'إنشاء حساب المطعم'}<ArrowLeft size={17} /></button>
   </form>;
