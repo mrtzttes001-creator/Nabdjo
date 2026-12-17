@@ -97,10 +97,10 @@ function App() {
     catch { /* Storage can be unavailable in private browsing. */ }
   }, [rememberedAccounts]);
 
-  const loadPlatformMetrics = async () => {
-    const { data, error: metricsError } = await supabase.rpc('get_platform_dashboard_metrics');
+  const loadPlatformMetrics = async (authClient = getActiveSupabaseClient()) => {
+    const { data, error: metricsError } = await authClient.rpc('get_platform_dashboard_metrics');
     if (metricsError) throw metricsError;
-    setPlatformMetrics(data || {});
+    if (authClient === getActiveSupabaseClient()) setPlatformMetrics(data || {});
     return data;
   };
 
@@ -119,21 +119,28 @@ function App() {
     const authClient = getActiveSupabaseClient();
     const start = async () => {
       const { data } = await authClient.auth.getSession();
-      if (!active) return;
+      if (!active || authClient !== getActiveSupabaseClient()) return;
       if (data.session) {
         setSession(data.session);
-        await loadAccount(data.session);
+        await loadAccount(data.session, authClient);
       } else {
         setLoading(false);
       }
     };
-    start().catch((err) => { if (active) { setError(err.message || 'تعذر استعادة الجلسة'); setLoading(false); } });
+    start().catch((err) => {
+      if (active && authClient === getActiveSupabaseClient()) {
+        setError(err.message || 'تعذر استعادة الجلسة');
+        setLoading(false);
+      }
+    });
     const { data: listener } = authClient.auth.onAuthStateChange((_event, nextSession) => {
-      if (!active) return;
+      if (!active || authClient !== getActiveSupabaseClient()) return;
       setSession(nextSession);
       if (nextSession) {
         setTimeout(() => {
-          if (active) loadAccount(nextSession).catch((err) => setError(err.message || 'تعذر تحميل الحساب'));
+          if (active && authClient === getActiveSupabaseClient()) {
+            loadAccount(nextSession, authClient).catch((err) => setError(err.message || 'تعذر تحميل الحساب'));
+          }
         }, 0);
       } else {
         setAccount(null);
@@ -165,11 +172,14 @@ function App() {
     };
   }, [account?.role]);
 
-  const loadAccount = async (currentSession) => {
+  const loadAccount = async (currentSession, authClient = getActiveSupabaseClient()) => {
+    const isCurrentClient = () => authClient === getActiveSupabaseClient();
+    if (!isCurrentClient()) return;
     setLoading(true);
     try {
-      const { data: profile, error: profileError } = await supabase
+      const { data: profile, error: profileError } = await authClient
         .from('profiles').select('id, full_name, role').eq('id', currentSession.user.id).single();
+      if (!isCurrentClient()) return;
       if (profileError) throw profileError;
       const expectedRole = portalRef.current === 'platform' ? 'platform_admin' : 'restaurant_manager';
       if (profile.role !== expectedRole) {
@@ -179,26 +189,31 @@ function App() {
       }
       setAccount({ ...profile, email: currentSession.user.email });
       if (profile.role === 'platform_admin') {
-        const { data, error: listError } = await supabase
+        const { data, error: listError } = await authClient
           .from('restaurants').select('id, name, restaurant_type, code, status, created_at')
           .order('created_at', { ascending: false });
+        if (!isCurrentClient()) return;
         if (listError) throw listError;
         setRestaurants(data || []);
-        await loadPlatformMetrics();
+        await loadPlatformMetrics(authClient);
+        if (!isCurrentClient()) return;
         setView('platform');
       } else {
-        const { data: membership, error: memberError } = await supabase
+        const { data: membership, error: memberError } = await authClient
           .from('restaurant_memberships')
           .select('restaurant_id, restaurants(id, name, restaurant_type, code, status)')
           .eq('user_id', currentSession.user.id).eq('is_active', true).limit(1).maybeSingle();
+        if (!isCurrentClient()) return;
         if (memberError) throw memberError;
         if (!membership?.restaurants) throw new Error('هذا الحساب غير مرتبط بمطعم نشط. تواصل مع مدير المنصة.');
         if (membership.restaurants.status !== 'active') throw new Error('حساب المطعم موقوف حالياً. تواصل مع مدير المنصة.');
         setRestaurant(membership.restaurants);
-        await loadWorkspace(membership.restaurant_id);
+        await loadWorkspace(membership.restaurant_id, authClient);
+        if (!isCurrentClient()) return;
         setView('overview');
       }
     } catch (loadError) {
+      if (!isCurrentClient()) return;
       setAccount(null);
       setRestaurant(null);
       const message = loadError.message || 'تعذر تحميل الحساب';
@@ -207,21 +222,22 @@ function App() {
         message.includes('حساب المطعم موقوف');
       if (invalidAccount) {
         setSession(null);
-        await getActiveSupabaseClient().auth.signOut({ scope: 'local' }).catch(() => {});
+        await authClient.auth.signOut({ scope: 'local' }).catch(() => {});
       }
       setError(message);
       throw loadError;
     } finally {
-      setLoading(false);
+      if (isCurrentClient()) setLoading(false);
     }
   };
 
-  const loadWorkspace = async (restaurantId) => {
+  const loadWorkspace = async (restaurantId, authClient = getActiveSupabaseClient()) => {
     const [productsRes, salesRes, metricsRes] = await Promise.all([
-      supabase.from('products').select('id, name, description, price, is_active, categories(name)').eq('restaurant_id', restaurantId).order('name'),
-      supabase.from('sales').select('id, customer_id, payment_method, notes, total_amount, created_at, sale_items(id, quantity, unit_price, line_total, products(name))').eq('restaurant_id', restaurantId).order('created_at', { ascending: false }).limit(250),
-      supabase.rpc('get_restaurant_dashboard_metrics', { p_restaurant_id: restaurantId }),
+      authClient.from('products').select('id, name, description, price, is_active, categories(name)').eq('restaurant_id', restaurantId).order('name'),
+      authClient.from('sales').select('id, customer_id, payment_method, notes, total_amount, created_at, sale_items(id, quantity, unit_price, line_total, products(name))').eq('restaurant_id', restaurantId).order('created_at', { ascending: false }).limit(250),
+      authClient.rpc('get_restaurant_dashboard_metrics', { p_restaurant_id: restaurantId }),
     ]);
+    if (authClient !== getActiveSupabaseClient()) return;
     const failure = productsRes.error || salesRes.error || metricsRes.error;
     if (failure) throw failure;
     setWorkspace({
@@ -296,7 +312,7 @@ function App() {
       } else {
         setSession(data.session);
         try {
-          await loadAccount(data.session);
+          await loadAccount(data.session, selected.client);
           const entry = { email: data.session.user.email, portal: portalRef.current };
           setRememberedAccounts((current) => [entry, ...current.filter((item) => item.email.toLowerCase() !== entry.email.toLowerCase())].slice(0, 8));
           setLoginEmail(entry.email);
@@ -350,7 +366,7 @@ function App() {
       if (sessionError) throw sessionError;
       if (data.session) {
         setSession(data.session);
-        await loadAccount(data.session);
+        await loadAccount(data.session, selected.client);
       } else {
         clearActiveAccount();
         setLoginEmail(item.email);
@@ -532,7 +548,7 @@ function App() {
   }
   if (isSupabaseConfigured && session && !account && loading) return <div className="screen-center"><div className="loader" /><p>جارٍ تحميل الحساب…</p></div>;
   if (isSupabaseConfigured && session && !account && !loading) return <SessionRecoveryScreen
-    error={error} onRetry={() => loadAccount(session).catch((err) => setError(err.message || 'تعذر تحميل الحساب'))}
+    error={error} onRetry={() => loadAccount(session, getActiveSupabaseClient()).catch((err) => setError(err.message || 'تعذر تحميل الحساب'))}
     onSwitch={handleSwitchAccount}
   />;
 
