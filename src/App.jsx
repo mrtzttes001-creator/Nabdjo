@@ -8,7 +8,10 @@ import {
   ShoppingBag, Store, TrendingDown, TrendingUp, Users, Utensils, Wallet,
   X, Zap,
 } from 'lucide-react';
-import { isSupabaseConfigured, supabase } from './lib/supabase';
+import {
+  activateLoginSupabaseClient, activateSupabaseAccount, forgetSupabaseAccount,
+  getActiveSupabaseClient, getActiveSupabaseStorageKey, isSupabaseConfigured, supabase,
+} from './lib/supabase';
 import { loadDemoData, saveDemoData } from './lib/demo';
 
 const demoEnabled = import.meta.env.VITE_ENABLE_DEMO_MODE === 'true';
@@ -51,6 +54,7 @@ const navManager = [
 const navPlatform = [
   { id: 'platform', label: 'ملخص المنصة', icon: LayoutDashboard },
   { id: 'restaurants', label: 'المطاعم', icon: Store },
+  { id: 'settings', label: 'الإعدادات', icon: Settings },
 ];
 
 function App() {
@@ -60,6 +64,7 @@ function App() {
   const portalRef = useRef(portal);
   const [view, setView] = useState('platform');
   const [session, setSession] = useState(null);
+  const [authStorageKey, setAuthStorageKey] = useState(getActiveSupabaseStorageKey);
   const [loginEmail, setLoginEmail] = useState('');
   const [rememberedAccounts, setRememberedAccounts] = useState(() => {
     try { return JSON.parse(localStorage.getItem('nabdjo.rememberedAccounts') || '[]').filter((item) => item && typeof item.email === 'string' && ['platform','restaurant'].includes(item.portal)); }
@@ -92,10 +97,10 @@ function App() {
     catch { /* Storage can be unavailable in private browsing. */ }
   }, [rememberedAccounts]);
 
-  const loadPlatformMetrics = async () => {
-    const { data, error: metricsError } = await supabase.rpc('get_platform_dashboard_metrics');
+  const loadPlatformMetrics = async (authClient = getActiveSupabaseClient()) => {
+    const { data, error: metricsError } = await authClient.rpc('get_platform_dashboard_metrics');
     if (metricsError) throw metricsError;
-    setPlatformMetrics(data || {});
+    if (authClient === getActiveSupabaseClient()) setPlatformMetrics(data || {});
     return data;
   };
 
@@ -109,23 +114,34 @@ function App() {
   };
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (!isSupabaseConfigured) return undefined;
     let active = true;
+    const authClient = getActiveSupabaseClient();
     const start = async () => {
-      const { data } = await supabase.auth.getSession();
-      if (!active) return;
+      const { data } = await authClient.auth.getSession();
+      if (!active || authClient !== getActiveSupabaseClient()) return;
       if (data.session) {
         setSession(data.session);
-        await loadAccount(data.session);
+        await loadAccount(data.session, authClient);
       } else {
         setLoading(false);
       }
     };
-    start().catch((err) => { setError(err.message || 'تعذر استعادة الجلسة'); setLoading(false); });
-    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    start().catch((err) => {
+      if (active && authClient === getActiveSupabaseClient()) {
+        setError(err.message || 'تعذر استعادة الجلسة');
+        setLoading(false);
+      }
+    });
+    const { data: listener } = authClient.auth.onAuthStateChange((_event, nextSession) => {
+      if (!active || authClient !== getActiveSupabaseClient()) return;
       setSession(nextSession);
       if (nextSession) {
-        setTimeout(() => loadAccount(nextSession).catch((err) => setError(err.message || 'تعذر تحميل الحساب')), 0);
+        setTimeout(() => {
+          if (active && authClient === getActiveSupabaseClient()) {
+            loadAccount(nextSession, authClient).catch((err) => setError(err.message || 'تعذر تحميل الحساب'));
+          }
+        }, 0);
       } else {
         setAccount(null);
         setRestaurant(null);
@@ -133,7 +149,7 @@ function App() {
       }
     });
     return () => { active = false; listener.subscription.unsubscribe(); };
-  }, []);
+  }, [authStorageKey]);
 
   useEffect(() => {
     if (!isSupabaseConfigured || account?.role !== 'platform_admin') return undefined;
@@ -156,11 +172,14 @@ function App() {
     };
   }, [account?.role]);
 
-  const loadAccount = async (currentSession) => {
+  const loadAccount = async (currentSession, authClient = getActiveSupabaseClient()) => {
+    const isCurrentClient = () => authClient === getActiveSupabaseClient();
+    if (!isCurrentClient()) return;
     setLoading(true);
     try {
-      const { data: profile, error: profileError } = await supabase
+      const { data: profile, error: profileError } = await authClient
         .from('profiles').select('id, full_name, role').eq('id', currentSession.user.id).single();
+      if (!isCurrentClient()) return;
       if (profileError) throw profileError;
       const expectedRole = portalRef.current === 'platform' ? 'platform_admin' : 'restaurant_manager';
       if (profile.role !== expectedRole) {
@@ -170,26 +189,39 @@ function App() {
       }
       setAccount({ ...profile, email: currentSession.user.email });
       if (profile.role === 'platform_admin') {
-        const { data, error: listError } = await supabase
+        const { data, error: listError } = await authClient
           .from('restaurants').select('id, name, restaurant_type, code, status, created_at')
           .order('created_at', { ascending: false });
+        if (!isCurrentClient()) return;
         if (listError) throw listError;
         setRestaurants(data || []);
-        await loadPlatformMetrics();
+        await loadPlatformMetrics(authClient);
+        if (!isCurrentClient()) return;
         setView('platform');
       } else {
-        const { data: membership, error: memberError } = await supabase
+        const { data: membership, error: memberError } = await authClient
           .from('restaurant_memberships')
           .select('restaurant_id, restaurants(id, name, restaurant_type, code, status)')
           .eq('user_id', currentSession.user.id).eq('is_active', true).limit(1).maybeSingle();
+        if (!isCurrentClient()) return;
         if (memberError) throw memberError;
         if (!membership?.restaurants) throw new Error('هذا الحساب غير مرتبط بمطعم نشط. تواصل مع مدير المنصة.');
         if (membership.restaurants.status !== 'active') throw new Error('حساب المطعم موقوف حالياً. تواصل مع مدير المنصة.');
         setRestaurant(membership.restaurants);
-        await loadWorkspace(membership.restaurant_id);
+        await loadWorkspace(membership.restaurant_id, authClient);
+        if (!isCurrentClient()) return;
         setView('overview');
       }
+      const rememberedEntry = {
+        email: currentSession.user.email,
+        portal: profile.role === 'platform_admin' ? 'platform' : 'restaurant',
+      };
+      setRememberedAccounts((current) => [
+        rememberedEntry,
+        ...current.filter((item) => item.email.toLowerCase() !== rememberedEntry.email.toLowerCase()),
+      ].slice(0, 8));
     } catch (loadError) {
+      if (!isCurrentClient()) return;
       setAccount(null);
       setRestaurant(null);
       const message = loadError.message || 'تعذر تحميل الحساب';
@@ -198,21 +230,22 @@ function App() {
         message.includes('حساب المطعم موقوف');
       if (invalidAccount) {
         setSession(null);
-        await supabase.auth.signOut().catch(() => {});
+        await authClient.auth.signOut({ scope: 'local' }).catch(() => {});
       }
       setError(message);
       throw loadError;
     } finally {
-      setLoading(false);
+      if (isCurrentClient()) setLoading(false);
     }
   };
 
-  const loadWorkspace = async (restaurantId) => {
+  const loadWorkspace = async (restaurantId, authClient = getActiveSupabaseClient()) => {
     const [productsRes, salesRes, metricsRes] = await Promise.all([
-      supabase.from('products').select('id, name, description, price, is_active, categories(name)').eq('restaurant_id', restaurantId).order('name'),
-      supabase.from('sales').select('id, customer_id, payment_method, notes, total_amount, created_at, sale_items(id, quantity, unit_price, line_total, products(name))').eq('restaurant_id', restaurantId).order('created_at', { ascending: false }).limit(250),
-      supabase.rpc('get_restaurant_dashboard_metrics', { p_restaurant_id: restaurantId }),
+      authClient.from('products').select('id, name, description, price, is_active, categories(name)').eq('restaurant_id', restaurantId).order('name'),
+      authClient.from('sales').select('id, customer_id, payment_method, notes, total_amount, created_at, sale_items(id, quantity, unit_price, line_total, products(name))').eq('restaurant_id', restaurantId).order('created_at', { ascending: false }).limit(250),
+      authClient.rpc('get_restaurant_dashboard_metrics', { p_restaurant_id: restaurantId }),
     ]);
+    if (authClient !== getActiveSupabaseClient()) return;
     const failure = productsRes.error || salesRes.error || metricsRes.error;
     if (failure) throw failure;
     setWorkspace({
@@ -274,29 +307,32 @@ function App() {
     event.preventDefault();
     setBusy(true); setError('');
     const form = new FormData(event.currentTarget);
-    const { data, error: loginError } = await supabase.auth.signInWithPassword({
-      email: String(form.get('email')).trim(),
-      password: String(form.get('password')),
-    });
-    if (loginError) {
-      setError('تعذر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.');
-    } else {
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles').select('role').eq('id', data.session.user.id).single();
-      const expectedRole = portalRef.current === 'platform' ? 'platform_admin' : 'restaurant_manager';
-      if (profileError || profile?.role !== expectedRole) {
-        await supabase.auth.signOut({ scope: 'local' });
-        setSession(null);
-        setError(portalRef.current === 'platform'
-          ? 'بيانات الدخول صحيحة، لكن هذا الحساب ليس حساب مدير المنصة.'
-          : 'بيانات الدخول صحيحة، لكن هذا الحساب ليس حساب إدارة مطعم.');
+    const email = String(form.get('email') || '').trim();
+    try {
+      const selected = await activateSupabaseAccount(email);
+      setAuthStorageKey(selected.storageKey);
+      const { data, error: loginError } = await selected.client.auth.signInWithPassword({
+        email,
+        password: String(form.get('password')),
+      });
+      if (loginError) {
+        setError('تعذر تسجيل الدخول. تحقق من البريد الإلكتروني وكلمة المرور.');
       } else {
-        const entry = { email: data.session.user.email, portal: portalRef.current };
-        setRememberedAccounts((current) => [entry, ...current.filter((item) => item.email.toLowerCase() !== entry.email.toLowerCase())].slice(0, 8));
-        setLoginEmail(entry.email);
+        setSession(data.session);
+        try {
+          await loadAccount(data.session, selected.client);
+          const entry = { email: data.session.user.email, portal: portalRef.current };
+          setRememberedAccounts((current) => [entry, ...current.filter((item) => item.email.toLowerCase() !== entry.email.toLowerCase())].slice(0, 8));
+          setLoginEmail(entry.email);
+        } catch {
+          // loadAccount displays the detailed role/workspace error and signs out locally if required.
+        }
       }
+    } catch (loginFlowError) {
+      setError(loginFlowError.message || 'تعذر استعادة الحساب المحفوظ.');
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
   };
 
   const clearActiveAccount = () => {
@@ -308,21 +344,60 @@ function App() {
 
   const handleLogout = async () => {
     if (isSupabaseConfigured && session) {
-      const { error: logoutError } = await supabase.auth.signOut({ scope: 'local' });
-      if (logoutError) { setError('تعذر إنهاء الجلسة الحالية: ' + logoutError.message); return; }
+      const { error: logoutError } = await getActiveSupabaseClient().auth.signOut({ scope: 'local' });
+      if (logoutError) { setError('تعذر إنهاء جلسة هذا الجهاز: ' + logoutError.message); return; }
     }
+    const loginClient = activateLoginSupabaseClient();
+    setAuthStorageKey(loginClient.storageKey);
     clearActiveAccount();
     setLoginEmail('');
   };
 
   const handleSwitchAccount = async () => {
-    if (isSupabaseConfigured && session) {
-      const { error: logoutError } = await supabase.auth.signOut({ scope: 'local' });
-      if (logoutError) { setError('تعذر تبديل الحساب: ' + logoutError.message); return; }
-    }
+    // Preserve the current account's refresh-token session; only change the active browser client.
+    const loginClient = activateLoginSupabaseClient();
+    setAuthStorageKey(loginClient.storageKey);
     clearActiveAccount();
     setLoginEmail('');
     setError('');
+  };
+
+  const handleSelectRememberedAccount = async (item) => {
+    setBusy(true);
+    setError('');
+    changePortal(item.portal);
+    setLoginEmail(item.email);
+    try {
+      const selected = await activateSupabaseAccount(item.email);
+      setAuthStorageKey(selected.storageKey);
+      const { data, error: sessionError } = await selected.client.auth.getSession();
+      if (sessionError) throw sessionError;
+      if (data.session) {
+        setSession(data.session);
+        await loadAccount(data.session, selected.client);
+      } else {
+        clearActiveAccount();
+        setLoginEmail(item.email);
+        setError('الحساب محفوظ، لكن جلسة الدخول انتهت. أدخل كلمة المرور مرة واحدة لتجديد حفظه على هذا الجهاز.');
+      }
+    } catch (selectionError) {
+      setSession(null);
+      setAccount(null);
+      setRestaurant(null);
+      setError(selectionError.message || 'تعذر فتح جلسة الحساب المحفوظ.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleForgetAccount = async (email) => {
+    try {
+      await forgetSupabaseAccount(email);
+      setRememberedAccounts((items) => items.filter((item) => item.email.toLowerCase() !== email.toLowerCase()));
+      notify('تمت إزالة جلسة هذا الحساب من هذا الجهاز.');
+    } catch (forgetError) {
+      setError(forgetError.message || 'تعذر إزالة الحساب المحفوظ.');
+    }
   };
 
   const createRestaurant = async (values) => {
@@ -477,11 +552,11 @@ function App() {
     return <SetupRequiredScreen portal={portal} onPortalChange={changePortal} />;
   }
   if (isSupabaseConfigured && !session && !account) {
-    return <LoginScreen portal={portal} onPortalChange={changePortal} onSubmit={handleLogin} busy={busy} error={error} email={loginEmail} onEmailChange={setLoginEmail} rememberedAccounts={rememberedAccounts} onChooseAccount={(item) => { setLoginEmail(item.email); changePortal(item.portal); }} onForgetAccount={(email) => setRememberedAccounts((items) => items.filter((item) => item.email.toLowerCase() !== email.toLowerCase()))} />;
+    return <LoginScreen portal={portal} onPortalChange={changePortal} onSubmit={handleLogin} busy={busy} error={error} email={loginEmail} onEmailChange={setLoginEmail} />;
   }
   if (isSupabaseConfigured && session && !account && loading) return <div className="screen-center"><div className="loader" /><p>جارٍ تحميل الحساب…</p></div>;
   if (isSupabaseConfigured && session && !account && !loading) return <SessionRecoveryScreen
-    error={error} onRetry={() => loadAccount(session).catch((err) => setError(err.message || 'تعذر تحميل الحساب'))}
+    error={error} onRetry={() => loadAccount(session, getActiveSupabaseClient()).catch((err) => setError(err.message || 'تعذر تحميل الحساب'))}
     onSwitch={handleSwitchAccount}
   />;
 
@@ -513,9 +588,8 @@ function App() {
           <div className="user-card">
             <div className="avatar">{(account?.full_name || (isPlatform ? 'م' : 'ص')).slice(0, 1)}</div>
             <div className="user-meta"><strong>{account?.full_name || (isPlatform ? 'مدير المنصة' : 'مدير المطعم')}</strong><span>{account?.email || (isPlatform ? 'حساب تجريبي' : 'مساحة تجريبية')}</span></div>
-            <button className="icon-button" onClick={handleLogout} aria-label="تسجيل الخروج" title="تسجيل الخروج"><LogOut size={16} /></button>
+            <button className="icon-button" onClick={() => { setView('settings'); setMobileNav(false); }} aria-label="إعدادات الحساب" title="إعدادات الحساب"><Settings size={16} /></button>
           </div>
-          {!isDemo && <button className="switch-account-button" onClick={handleSwitchAccount}><ArrowLeftRight size={15} />تبديل الحساب المحفوظ</button>}
         </div>
       </aside>
 
@@ -542,6 +616,9 @@ function App() {
           view={view} restaurants={isDemo ? demoData.restaurants : restaurants}
           metrics={platformMetrics} metricsError={platformMetricsError}
           isDemo={isDemo} onCreate={() => { setError(''); setModal('restaurant'); }}
+          account={account} rememberedAccounts={rememberedAccounts}
+          onSelectAccount={handleSelectRememberedAccount} onForgetAccount={handleForgetAccount}
+          onSwitchAccount={handleSwitchAccount} onLogout={handleLogout}
           onToggle={changeRestaurantStatus} onRefresh={refreshRestaurants}
         />}
         {!isPlatform && !noRestaurant && <RestaurantPage
@@ -549,6 +626,9 @@ function App() {
           sales={filteredSales} query={query} setQuery={setQuery}
           onAdd={(type) => { setError(''); setModal(type); }}
           onExport={exportCsv} onRefresh={() => isDemo ? null : loadWorkspace(restaurant.id)}
+          account={account} rememberedAccounts={rememberedAccounts}
+          onSelectAccount={handleSelectRememberedAccount} onForgetAccount={handleForgetAccount}
+          onSwitchAccount={handleSwitchAccount} onLogout={handleLogout}
         />}
       </main>
 
@@ -618,7 +698,7 @@ function PortalSwitch({ portal, onChange }) {
   </div>;
 }
 
-function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onEmailChange, rememberedAccounts, onChooseAccount, onForgetAccount }) {
+function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onEmailChange }) {
   const isPlatformPortal = portal === 'platform';
   return <div className="login-shell">
     <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
@@ -628,7 +708,6 @@ function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onE
       <h1>{isPlatformPortal ? 'إدارة منصة Nabdjo' : 'مساحة إدارة المطعم'}</h1>
       <p className="muted">{isPlatformPortal ? 'دخول مدير المنصة لإدارة حسابات المطاعم وحالاتها.' : 'دخول إدارة المطعم لمتابعة المبيعات والعملاء والأصناف.'}</p>
       <PortalSwitch portal={portal} onChange={onPortalChange} />
-      {rememberedAccounts?.length > 0 && <div className="remembered-accounts"><div className="remembered-heading">الحسابات المحفوظة على هذا الجهاز</div>{rememberedAccounts.map((item) => <div className="remembered-account" key={item.email}><button type="button" className={'remembered-account-select ' + (email?.toLowerCase() === item.email.toLowerCase() ? 'selected' : '')} onClick={() => onChooseAccount(item)}><span className="remembered-avatar">{item.portal === 'platform' ? <ShieldCheck size={15} /> : <Store size={15} />}</span><span><strong>{item.email}</strong><small>{item.portal === 'platform' ? 'مدير المنصة' : 'إدارة مطعم'}</small></span></button><button type="button" className="remembered-remove" aria-label="إزالة الحساب المحفوظ" title="إزالة من هذه القائمة" onClick={() => onForgetAccount(item.email)}><X size={14} /></button></div>)}</div>}
       <form onSubmit={onSubmit} className="form-stack">
         <label>البريد الإلكتروني<input name="email" type="email" required autoComplete="username" placeholder="name@example.com" value={email || ''} onChange={(event) => onEmailChange(event.target.value)} /></label>
         <label>كلمة المرور<input name="password" type="password" required autoComplete="current-password" placeholder="أدخل كلمة المرور" /></label>
@@ -656,22 +735,24 @@ function SetupRequiredScreen({ portal, onPortalChange }) {
   </div>;
 }
 
-function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCreate, onToggle, onRefresh }) {
+function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCreate, onToggle, onRefresh, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
   const active = restaurants.filter((item) => item.status === 'active').length;
   const paused = restaurants.length - active;
-  const content = view === 'restaurants' ? 'restaurants' : 'platform';
+  const content = view === 'restaurants' ? 'restaurants' : view === 'settings' ? 'settings' : 'platform';
   return <div className="page-wrap">
     <div className="page-heading">
-      <div><p className="eyebrow">مركز التحكم المركزي</p><h1>{content === 'restaurants' ? 'إدارة المطاعم' : 'نظرة عامة على المنصة'}</h1><p className="muted">{content === 'restaurants' ? 'إنشاء الحسابات ومتابعة حالة المطاعم المسجلة.' : 'صورة سريعة عن شبكة المطاعم وإجمالي الحسابات.'}</p></div>
-      <div className="heading-actions"><button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button>{view === 'restaurants' && <button className="primary-button" onClick={onCreate}><Plus size={17} /> إضافة مطعم</button>}</div>
+      <div><p className="eyebrow">مركز التحكم المركزي</p><h1>{content === 'restaurants' ? 'إدارة المطاعم' : content === 'settings' ? 'إعدادات الحساب' : 'نظرة عامة على المنصة'}</h1><p className="muted">{content === 'restaurants' ? 'إنشاء الحسابات ومتابعة حالة المطاعم المسجلة.' : content === 'settings' ? 'إدارة جلسات الدخول والحسابات المحفوظة على هذا الجهاز.' : 'صورة سريعة عن شبكة المطاعم وإجمالي الحسابات.'}</p></div>
+      <div className="heading-actions">{content !== 'settings' && <button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button>}{view === 'restaurants' && <button className="primary-button" onClick={onCreate}><Plus size={17} /> إضافة مطعم</button>}</div>
     </div>
-    <div className="metric-grid platform-metrics">
-      <MetricCard icon={Store} label="المطاعم النشطة" value={active} foot={restaurants.length + ' مطاعم مسجلة'} tone="blue" />
-      <MetricCard icon={Users} label="عملاء اليوم" value={Number(metrics?.today_customers || 0)} foot="تُحسب الزيارات دون حفظ الأسماء" tone="green" />
-      <MetricCard icon={ReceiptText} label="عمليات البيع اليوم" value={Number(metrics?.today_sales || 0)} foot="من جميع المطاعم" tone="amber" />
-      <MetricCard icon={Wallet} label="مبيعات اليوم" value={money(metrics?.today_revenue)} foot="دينار أردني · جميع المطاعم" tone="purple" />
-    </div>
-    {metricsError && <div className="platform-metrics-error"><ShieldCheck size={15} />{metricsError}</div>}
+    {content === 'platform' && <>
+      <div className="metric-grid platform-metrics">
+        <MetricCard icon={Store} label="المطاعم النشطة" value={active} foot={restaurants.length + ' مطاعم مسجلة'} tone="blue" />
+        <MetricCard icon={Users} label="عملاء اليوم" value={Number(metrics?.today_customers || 0)} foot="تُحسب الزيارات دون حفظ الأسماء" tone="green" />
+        <MetricCard icon={ReceiptText} label="عمليات البيع اليوم" value={Number(metrics?.today_sales || 0)} foot="من جميع المطاعم" tone="amber" />
+        <MetricCard icon={Wallet} label="مبيعات اليوم" value={money(metrics?.today_revenue)} foot="دينار أردني · جميع المطاعم" tone="purple" />
+      </div>
+      {metricsError && <div className="platform-metrics-error"><ShieldCheck size={15} />{metricsError}</div>}
+    </>}
     {content === 'platform' && <>
       <PlatformActivity metrics={metrics || {}} />
       <div className="platform-summary-strip">
@@ -684,11 +765,16 @@ function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCrea
       <div className="panel-header"><div><h2>المطاعم المسجلة</h2><p>كل مطعم يمتلك مساحة وبيانات مستقلة.</p></div><span className="count-pill">{restaurants.length} مطاعم</span></div>
       <RestaurantTable restaurants={restaurants} onToggle={onToggle} />
     </section>}
-    <div className="platform-note"><ShieldCheck size={18} /><div><strong>{isDemo ? 'أنت تستعرض بيانات توضيحية' : 'حساب مدير المنصة'}</strong><p>{isDemo ? 'التغييرات هنا تحفظ محلياً على هذا الجهاز فقط، ولا تنشئ حسابات دخول حقيقية.' : 'عمليات إنشاء الحسابات الحقيقية تتم عبر وظيفة خادمية محمية.'}</p></div></div>
+    {content === 'settings' && <AccountSettingsPanel
+      account={account} rememberedAccounts={rememberedAccounts}
+      onSelectAccount={onSelectAccount} onForgetAccount={onForgetAccount}
+      onSwitchAccount={onSwitchAccount} onLogout={onLogout}
+    />}
+    {content !== 'settings' && <div className="platform-note"><ShieldCheck size={18} /><div><strong>{isDemo ? 'أنت تستعرض بيانات توضيحية' : 'حساب مدير المنصة'}</strong><p>{isDemo ? 'التغييرات هنا تحفظ محلياً على هذا الجهاز فقط، ولا تنشئ حسابات دخول حقيقية.' : 'عمليات إنشاء الحسابات الحقيقية تتم عبر وظيفة خادمية محمية.'}</p></div></div>}
   </div>;
 }
 
-function RestaurantPage({ view, restaurant, workspace, stats, sales, query, setQuery, onAdd, onExport }) {
+function RestaurantPage({ view, restaurant, workspace, stats, sales, query, setQuery, onAdd, onExport, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
   const title = navManager.find((item) => item.id === view)?.label || 'نظرة عامة';
   return <div className="page-wrap">
     <div className="page-heading">
@@ -702,7 +788,11 @@ function RestaurantPage({ view, restaurant, workspace, stats, sales, query, setQ
     {view === 'products' && <ProductsPage products={workspace.products} onAdd={onAdd} />}
     {view === 'analytics' && <AnalyticsPage workspace={workspace} stats={stats} />}
     {view === 'reports' && <ReportsPage sales={workspace.sales} onExport={onExport} />}
-    {view === 'settings' && <SettingsPage restaurant={restaurant} />}
+    {view === 'settings' && <SettingsPage
+      restaurant={restaurant} account={account} rememberedAccounts={rememberedAccounts}
+      onSelectAccount={onSelectAccount} onForgetAccount={onForgetAccount}
+      onSwitchAccount={onSwitchAccount} onLogout={onLogout}
+    />}
   </div>;
 }
 
@@ -800,11 +890,44 @@ function ReportsPage({ sales, onExport }) {
   </div>;
 }
 
-function SettingsPage({ restaurant }) {
-  return <section className="panel settings-panel">
-    <div className="panel-header"><div><h2>بيانات مساحة المطعم</h2><p>معلومات التعريف الأساسية للحساب.</p></div><span className="soft-tag"><ShieldCheck size={14} />محمي</span></div>
-    <div className="settings-list"><div><span>اسم المطعم</span><strong>{restaurant?.name || '—'}</strong></div><div><span>نوع النشاط</span><strong>{restaurant?.restaurant_type || restaurant?.type || '—'}</strong></div><div><span>الرقم التعريفي</span><strong dir="ltr">{restaurant?.code || '—'}</strong></div><div><span>المنطقة الزمنية</span><strong>Asia/Amman · الأردن</strong></div><div><span>حالة الحساب</span><strong className="status-text">{restaurant?.status === 'active' ? 'نشط' : 'موقوف'}</strong></div></div>
-    <div className="settings-hint">في الإصدار الأول، تعديل بيانات الحساب يتم من خلال مدير المنصة لضمان صحة بيانات المطعم وسلامة الصلاحيات.</div>
+function SettingsPage({ restaurant, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
+  return <>
+    <AccountSettingsPanel
+      account={account} rememberedAccounts={rememberedAccounts}
+      onSelectAccount={onSelectAccount} onForgetAccount={onForgetAccount}
+      onSwitchAccount={onSwitchAccount} onLogout={onLogout}
+    />
+    <section className="panel settings-panel">
+      <div className="panel-header"><div><h2>بيانات مساحة المطعم</h2><p>معلومات التعريف الأساسية للحساب.</p></div><span className="soft-tag"><ShieldCheck size={14} />محمي</span></div>
+      <div className="settings-list"><div><span>اسم المطعم</span><strong>{restaurant?.name || '—'}</strong></div><div><span>نوع النشاط</span><strong>{restaurant?.restaurant_type || restaurant?.type || '—'}</strong></div><div><span>الرقم التعريفي</span><strong dir="ltr">{restaurant?.code || '—'}</strong></div><div><span>المنطقة الزمنية</span><strong>Asia/Amman · الأردن</strong></div><div><span>حالة الحساب</span><strong className="status-text">{restaurant?.status === 'active' ? 'نشط' : 'موقوف'}</strong></div></div>
+      <div className="settings-hint">في الإصدار الأول، تعديل بيانات الحساب يتم من خلال مدير المنصة لضمان صحة بيانات المطعم وسلامة الصلاحيات.</div>
+    </section>
+  </>;
+}
+
+function AccountSettingsPanel({ account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
+  return <section className="panel account-settings-panel">
+    <div className="panel-header">
+      <div><h2>الحسابات المحفوظة على هذا الجهاز</h2><p>اختر الحساب المطلوب لفتح جلسته المحفوظة دون إعادة إدخال كلمة المرور ما دامت صالحة.</p></div>
+      <span className="soft-tag"><ShieldCheck size={14} />جلسات مستقلة</span>
+    </div>
+    <div className="saved-account-list">
+      {(rememberedAccounts || []).map((item) => {
+        const current = item.email?.toLowerCase() === account?.email?.toLowerCase();
+        return <div className={'saved-account-row ' + (current ? 'current' : '')} key={item.email}>
+          <span className="saved-account-icon">{item.portal === 'platform' ? <ShieldCheck size={18} /> : <Store size={18} />}</span>
+          <div className="saved-account-details"><strong>{item.email}</strong><small>{item.portal === 'platform' ? 'مدير المنصة' : 'مدير مطعم'}{current ? ' · الحساب الحالي' : ' · جلسة محفوظة على هذا الجهاز'}</small></div>
+          {current ? <span className="status-badge active"><i />نشط</span> : <button className="secondary-button saved-account-open" onClick={() => onSelectAccount(item)}>فتح الحساب</button>}
+          {!current && <button className="remembered-remove" title="إزالة جلسة الحساب من هذا الجهاز" aria-label="إزالة الحساب المحفوظ" onClick={() => onForgetAccount(item.email)}><X size={14} /></button>}
+        </div>;
+      })}
+      {!rememberedAccounts?.length && <EmptyState title="لا توجد حسابات محفوظة" text="سيظهر الحساب هنا بعد تسجيل الدخول وحفظه على هذا الجهاز." />}
+    </div>
+    <div className="account-session-actions">
+      <button className="secondary-button" onClick={onSwitchAccount}><ArrowLeftRight size={16} />تسجيل الدخول بحساب آخر</button>
+      <button className="danger-button" onClick={onLogout}><LogOut size={16} />تسجيل الخروج من هذا الجهاز</button>
+    </div>
+    <div className="settings-hint">لا نخزن كلمات المرور في المتصفح. يحفظ Supabase جلسة كل حساب بصورة مستقلة على هذا الجهاز ويجددها تلقائياً. تسجيل الخروج ينهي الجلسة الحالية على هذا الجهاز فقط، ولا ينهي جلسات الحساب على الأجهزة الأخرى.</div>
   </section>;
 }
 
