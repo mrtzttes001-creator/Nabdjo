@@ -737,7 +737,7 @@ function RestaurantForm({ onSubmit, busy }) {
     <Field label="اسم المسؤول"><input value={ownerName} onChange={(e) => setOwner(e.target.value)} required maxLength="90" placeholder="الاسم الكامل" /></Field>
     {!isSupabaseConfigured ? <p className="form-hint">وضع العرض التجريبي لا ينشئ بيانات دخول حقيقية.</p> : <>
       <Field label="البريد الإلكتروني (اسم الدخول)"><input type="email" value={ownerEmail} onChange={(e) => setEmail(e.target.value)} required placeholder="manager@restaurant.com" /></Field>
-      <Field label="كلمة مرور مؤقتة"><input type="password" value={ownerPassword} onChange={(e) => setPassword(e.target.value)} minLength="10" required placeholder="10 أحرف على الأقل" /></Field>
+      <Field label="كلمة مرور مؤقتة"><input type="password" value={ownerPassword} onChange={(e) => setPassword(e.target.value)} minLength="12" required placeholder="12 حرفاً على الأقل" /></Field>
     </>}
     <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ الإنشاء…' : 'إنشاء حساب المطعم'}<ArrowLeft size={17} /></button>
   </form>;
