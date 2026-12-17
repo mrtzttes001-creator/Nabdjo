@@ -188,6 +188,14 @@ function App() {
           : 'هذا الحساب ليس مرتبطاً بدور إدارة مطعم. استخدم بوابة مدير المنصة أو حساب المطعم الصحيح.');
       }
       setAccount({ ...profile, email: currentSession.user.email });
+      const rememberedEntry = {
+        email: currentSession.user.email,
+        portal: profile.role === 'platform_admin' ? 'platform' : 'restaurant',
+      };
+      setRememberedAccounts((current) => [
+        rememberedEntry,
+        ...current.filter((item) => item.email.toLowerCase() !== rememberedEntry.email.toLowerCase()),
+      ].slice(0, 8));
       if (profile.role === 'platform_admin') {
         const { data, error: listError } = await authClient
           .from('restaurants').select('id, name, restaurant_type, code, status, created_at')
@@ -734,7 +742,7 @@ function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCrea
   return <div className="page-wrap">
     <div className="page-heading">
       <div><p className="eyebrow">مركز التحكم المركزي</p><h1>{content === 'restaurants' ? 'إدارة المطاعم' : content === 'settings' ? 'إعدادات الحساب' : 'نظرة عامة على المنصة'}</h1><p className="muted">{content === 'restaurants' ? 'إنشاء الحسابات ومتابعة حالة المطاعم المسجلة.' : content === 'settings' ? 'إدارة جلسات الدخول والحسابات المحفوظة على هذا الجهاز.' : 'صورة سريعة عن شبكة المطاعم وإجمالي الحسابات.'}</p></div>
-      <div className="heading-actions"><button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button>{view === 'restaurants' && <button className="primary-button" onClick={onCreate}><Plus size={17} /> إضافة مطعم</button>}</div>
+      <div className="heading-actions">{content !== 'settings' && <button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button>}{view === 'restaurants' && <button className="primary-button" onClick={onCreate}><Plus size={17} /> إضافة مطعم</button>}</div>
     </div>
     {content === 'platform' && <>
       <div className="metric-grid platform-metrics">
@@ -916,6 +924,7 @@ function AccountSettingsPanel({ account, rememberedAccounts, onSelectAccount, on
       {!rememberedAccounts?.length && <EmptyState title="لا توجد حسابات محفوظة" text="سيظهر الحساب هنا بعد تسجيل الدخول وحفظه على هذا الجهاز." />}
     </div>
     <div className="account-session-actions">
+      <button className="secondary-button" onClick={onSwitchAccount}><ArrowLeftRight size={16} />تسجيل الدخول بحساب آخر</button>
       <button className="danger-button" onClick={onLogout}><LogOut size={16} />تسجيل الخروج من هذا الجهاز</button>
     </div>
     <div className="settings-hint">لا نخزن كلمات المرور في المتصفح. يحفظ Supabase جلسة كل حساب بصورة مستقلة على هذا الجهاز ويجددها تلقائياً. تسجيل الخروج ينهي الجلسة الحالية على هذا الجهاز فقط، ولا ينهي جلسات الحساب على الأجهزة الأخرى.</div>
