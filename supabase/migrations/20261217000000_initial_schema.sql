@@ -221,9 +221,9 @@ create or replace function public.create_sale(
 )
 returns uuid
 language plpgsql
-security invoker
+security definer
 set search_path = ''
-as $$
+as $
 declare
   v_sale_id uuid;
   v_item jsonb;
@@ -411,10 +411,10 @@ revoke all on public.products from anon, authenticated;
 grant select, insert, update, delete on public.products to authenticated;
 
 revoke all on public.sales from anon, authenticated;
-grant select, insert on public.sales to authenticated;
+grant select on public.sales to authenticated;
 
 revoke all on public.sale_items from anon, authenticated;
-grant select, insert on public.sale_items to authenticated;
+grant select on public.sale_items to authenticated;
 
 -- Required for Supabase's Data API to expose the intended public tables.
 grant usage on schema public to authenticated;
