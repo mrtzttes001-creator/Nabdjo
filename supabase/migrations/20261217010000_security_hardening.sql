@@ -61,33 +61,146 @@ create policy sales_read_tenant on public.sales
   for select to authenticated
   using (private.has_restaurant_membership(restaurant_id));
 
--- Sale creation is only permitted through the server function below.
 drop policy if exists sales_insert_tenant on public.sales;
+create policy sales_insert_tenant on public.sales
+  for insert to authenticated
+  with check (private.has_restaurant_membership(restaurant_id));
+
 drop policy if exists sale_items_read_tenant on public.sale_items;
 create policy sale_items_read_tenant on public.sale_items
   for select to authenticated
   using (private.has_restaurant_membership(restaurant_id));
+
 drop policy if exists sale_items_insert_tenant on public.sale_items;
+create policy sale_items_insert_tenant on public.sale_items
+  for insert to authenticated
+  with check (private.has_restaurant_membership(restaurant_id));
 
--- The browser has read-only access to sales and sale items.
-revoke insert, update, delete on public.sales from anon, authenticated;
-revoke insert, update, delete on public.sale_items from anon, authenticated;
+-- Keep system-maintained values out of client control.
+alter table public.sales alter column total_amount set default 0;
+alter table public.sale_items alter column unit_price set default 0;
+
+revoke all on public.sales from anon, authenticated;
 grant select on public.sales to authenticated;
-grant select on public.sale_items to authenticated;
+grant insert (restaurant_id, customer_id, payment_method, notes) on public.sales to authenticated;
 
+revoke all on public.sale_items from anon, authenticated;
+grant select on public.sale_items to authenticated;
+grant insert (restaurant_id, sale_id, product_id, quantity) on public.sale_items to authenticated;
+
+-- On each sale item, read the authoritative current product price from the same tenant.
+-- This trigger runs as invoker and the RLS policies above still apply.
+create or replace function private.prepare_sale_item()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_price numeric(12,3);
+begin
+  if (select auth.uid()) is null then raise exception 'Authentication required'; end if;
+  if not private.has_restaurant_membership(new.restaurant_id) then
+    raise exception 'Active restaurant membership required';
+  end if;
+  if new.quantity is null or new.quantity <= 0 or new.quantity > 10000 then
+    raise exception 'Invalid item quantity';
+  end if;
+
+  select p.price into v_price
+  from public.products p
+  where p.id = new.product_id
+    and p.restaurant_id = new.restaurant_id
+    and p.is_active = true
+  for share;
+
+  if not found then raise exception 'Product unavailable or outside this restaurant'; end if;
+  new.unit_price := v_price;
+  return new;
+end;
+$$;
+revoke all on function private.prepare_sale_item() from public, anon, authenticated;
+
+drop trigger if exists sale_items_prepare_server_values on public.sale_items;
+create trigger sale_items_prepare_server_values
+  before insert on public.sale_items
+  for each row execute function private.prepare_sale_item();
+
+-- Recompute the total in a private-schema SECURITY DEFINER trigger function.
+-- It is not an exposed RPC and it validates the caller's active tenant membership.
+create or replace function private.refresh_sale_total()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+  v_total numeric(12,3);
+begin
+  if (select auth.uid()) is null then raise exception 'Authentication required'; end if;
+  if not private.has_restaurant_membership(new.restaurant_id) then
+    raise exception 'Active restaurant membership required';
+  end if;
+
+  select coalesce(sum(si.line_total), 0) into v_total
+  from public.sale_items si
+  where si.restaurant_id = new.restaurant_id and si.sale_id = new.sale_id;
+
+  update public.sales
+  set total_amount = v_total
+  where restaurant_id = new.restaurant_id and id = new.sale_id;
+
+  return null;
+end;
+$$;
+revoke all on function private.refresh_sale_total() from public, anon, authenticated;
+
+drop trigger if exists sale_items_refresh_sale_total on public.sale_items;
+create trigger sale_items_refresh_sale_total
+  after insert on public.sale_items
+  for each row execute function private.refresh_sale_total();
+
+-- Do not allow an empty sale row to be committed through the direct Data API.
+create or replace function private.ensure_sale_has_items()
+returns trigger
+language plpgsql
+security invoker
+set search_path = ''
+as $$
+declare
+  v_item_count bigint;
+begin
+  if (select auth.uid()) is null then raise exception 'Authentication required'; end if;
+  select count(*) into v_item_count
+  from public.sale_items si
+  where si.restaurant_id = new.restaurant_id and si.sale_id = new.id;
+  if v_item_count = 0 then raise exception 'A sale must contain at least one item'; end if;
+  return null;
+end;
+$$;
+revoke all on function private.ensure_sale_has_items() from public, anon, authenticated;
+
+drop trigger if exists sales_require_items on public.sales;
+create constraint trigger sales_require_items
+  after insert on public.sales
+  deferrable initially deferred
+  for each row execute function private.ensure_sale_has_items();
+
+-- SECURITY INVOKER: only the narrow column privileges and tenant RLS policies above apply.
+-- Prices and timestamps are not accepted from the browser.
 create or replace function public.create_sale(
   p_restaurant_id uuid, p_customer_id uuid, p_payment_method text, p_notes text, p_items jsonb
 )
 returns uuid
-language plpgsql security definer set search_path = ''
+language plpgsql
+security invoker
+set search_path = ''
 as $$
 declare
   v_sale_id uuid;
   v_item jsonb;
   v_product_id uuid;
   v_quantity numeric(12,3);
-  v_price numeric(12,3);
-  v_total numeric(12,3) := 0;
 begin
   if (select auth.uid()) is null then raise exception 'Authentication required'; end if;
   if not private.has_restaurant_membership(p_restaurant_id) then
@@ -111,24 +224,22 @@ begin
     if v_quantity is null or v_quantity <= 0 or v_quantity > 10000 then
       raise exception 'Invalid item quantity';
     end if;
-    select p.price into v_price from public.products p
-    where p.id = v_product_id and p.restaurant_id = p_restaurant_id and p.is_active = true;
-    if not found then raise exception 'Product unavailable or outside this restaurant'; end if;
-    v_total := v_total + (v_price * v_quantity);
+    if not exists (
+      select 1 from public.products p
+      where p.id = v_product_id and p.restaurant_id = p_restaurant_id and p.is_active = true
+    ) then raise exception 'Product unavailable or outside this restaurant'; end if;
   end loop;
 
-  insert into public.sales (restaurant_id, customer_id, payment_method, notes, total_amount)
-  values (p_restaurant_id, p_customer_id, p_payment_method, nullif(trim(coalesce(p_notes, '')), ''), v_total)
+  insert into public.sales (restaurant_id, customer_id, payment_method, notes)
+  values (p_restaurant_id, p_customer_id, p_payment_method, nullif(trim(coalesce(p_notes, '')), ''))
   returning id into v_sale_id;
 
   for v_item in select value from jsonb_array_elements(p_items) as entries(value)
   loop
     v_product_id := (v_item ->> 'product_id')::uuid;
     v_quantity := (v_item ->> 'quantity')::numeric;
-    select p.price into v_price from public.products p
-    where p.id = v_product_id and p.restaurant_id = p_restaurant_id and p.is_active = true;
-    insert into public.sale_items (restaurant_id, sale_id, product_id, quantity, unit_price)
-    values (p_restaurant_id, v_sale_id, v_product_id, v_quantity, v_price);
+    insert into public.sale_items (restaurant_id, sale_id, product_id, quantity)
+    values (p_restaurant_id, v_sale_id, v_product_id, v_quantity);
   end loop;
   return v_sale_id;
 end;
