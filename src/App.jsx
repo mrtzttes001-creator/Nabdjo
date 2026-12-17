@@ -188,14 +188,6 @@ function App() {
           : 'هذا الحساب ليس مرتبطاً بدور إدارة مطعم. استخدم بوابة مدير المنصة أو حساب المطعم الصحيح.');
       }
       setAccount({ ...profile, email: currentSession.user.email });
-      const rememberedEntry = {
-        email: currentSession.user.email,
-        portal: profile.role === 'platform_admin' ? 'platform' : 'restaurant',
-      };
-      setRememberedAccounts((current) => [
-        rememberedEntry,
-        ...current.filter((item) => item.email.toLowerCase() !== rememberedEntry.email.toLowerCase()),
-      ].slice(0, 8));
       if (profile.role === 'platform_admin') {
         const { data, error: listError } = await authClient
           .from('restaurants').select('id, name, restaurant_type, code, status, created_at')
@@ -220,6 +212,14 @@ function App() {
         if (!isCurrentClient()) return;
         setView('overview');
       }
+      const rememberedEntry = {
+        email: currentSession.user.email,
+        portal: profile.role === 'platform_admin' ? 'platform' : 'restaurant',
+      };
+      setRememberedAccounts((current) => [
+        rememberedEntry,
+        ...current.filter((item) => item.email.toLowerCase() !== rememberedEntry.email.toLowerCase()),
+      ].slice(0, 8));
     } catch (loadError) {
       if (!isCurrentClient()) return;
       setAccount(null);
