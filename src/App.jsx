@@ -528,7 +528,7 @@ function App() {
     return <SetupRequiredScreen portal={portal} onPortalChange={changePortal} />;
   }
   if (isSupabaseConfigured && !session && !account) {
-    return <LoginScreen portal={portal} onPortalChange={changePortal} onSubmit={handleLogin} busy={busy} error={error} email={loginEmail} onEmailChange={setLoginEmail} rememberedAccounts={rememberedAccounts} onChooseAccount={handleSelectRememberedAccount} onForgetAccount={handleForgetAccount} />;
+    return <LoginScreen portal={portal} onPortalChange={changePortal} onSubmit={handleLogin} busy={busy} error={error} email={loginEmail} onEmailChange={setLoginEmail} />;
   }
   if (isSupabaseConfigured && session && !account && loading) return <div className="screen-center"><div className="loader" /><p>جارٍ تحميل الحساب…</p></div>;
   if (isSupabaseConfigured && session && !account && !loading) return <SessionRecoveryScreen
@@ -674,7 +674,7 @@ function PortalSwitch({ portal, onChange }) {
   </div>;
 }
 
-function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onEmailChange, rememberedAccounts, onChooseAccount, onForgetAccount }) {
+function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onEmailChange }) {
   const isPlatformPortal = portal === 'platform';
   return <div className="login-shell">
     <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
@@ -684,7 +684,6 @@ function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onE
       <h1>{isPlatformPortal ? 'إدارة منصة Nabdjo' : 'مساحة إدارة المطعم'}</h1>
       <p className="muted">{isPlatformPortal ? 'دخول مدير المنصة لإدارة حسابات المطاعم وحالاتها.' : 'دخول إدارة المطعم لمتابعة المبيعات والعملاء والأصناف.'}</p>
       <PortalSwitch portal={portal} onChange={onPortalChange} />
-      {rememberedAccounts?.length > 0 && <div className="remembered-accounts"><div className="remembered-heading">الحسابات المحفوظة على هذا الجهاز</div>{rememberedAccounts.map((item) => <div className="remembered-account" key={item.email}><button type="button" className={'remembered-account-select ' + (email?.toLowerCase() === item.email.toLowerCase() ? 'selected' : '')} onClick={() => onChooseAccount(item)}><span className="remembered-avatar">{item.portal === 'platform' ? <ShieldCheck size={15} /> : <Store size={15} />}</span><span><strong>{item.email}</strong><small>{item.portal === 'platform' ? 'مدير المنصة' : 'إدارة مطعم'}</small></span></button><button type="button" className="remembered-remove" aria-label="إزالة الحساب المحفوظ" title="إزالة من هذه القائمة" onClick={() => onForgetAccount(item.email)}><X size={14} /></button></div>)}</div>}
       <form onSubmit={onSubmit} className="form-stack">
         <label>البريد الإلكتروني<input name="email" type="email" required autoComplete="username" placeholder="name@example.com" value={email || ''} onChange={(event) => onEmailChange(event.target.value)} /></label>
         <label>كلمة المرور<input name="password" type="password" required autoComplete="current-password" placeholder="أدخل كلمة المرور" /></label>
@@ -885,7 +884,7 @@ function SettingsPage({ restaurant, account, rememberedAccounts, onSelectAccount
 function AccountSettingsPanel({ account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
   return <section className="panel account-settings-panel">
     <div className="panel-header">
-      <div><h2>الحسابات المحفوظة على هذا الجهاز</h2><p>التبديل بين الحسابات المحفوظة يعيد فتح جلستها دون طلب كلمة المرور ما دامت الجلسة صالحة.</p></div>
+      <div><h2>الحسابات المحفوظة على هذا الجهاز</h2><p>اختر الحساب المطلوب لفتح جلسته المحفوظة دون إعادة إدخال كلمة المرور ما دامت صالحة.</p></div>
       <span className="soft-tag"><ShieldCheck size={14} />جلسات مستقلة</span>
     </div>
     <div className="saved-account-list">
@@ -901,10 +900,9 @@ function AccountSettingsPanel({ account, rememberedAccounts, onSelectAccount, on
       {!rememberedAccounts?.length && <EmptyState title="لا توجد حسابات محفوظة" text="سيظهر الحساب هنا بعد تسجيل الدخول وحفظه على هذا الجهاز." />}
     </div>
     <div className="account-session-actions">
-      <button className="secondary-button" onClick={onSwitchAccount}><ArrowLeftRight size={16} />تبديل الحساب</button>
       <button className="danger-button" onClick={onLogout}><LogOut size={16} />تسجيل الخروج من هذا الجهاز</button>
     </div>
-    <div className="settings-hint">لا نخزن كلمات المرور في المتصفح. تحفظ جلسة مصادقة مشفرة/مدارة من Supabase لكل حساب على هذا الجهاز. تسجيل الخروج ينهي الجلسة الحالية على هذا الجهاز فقط، ولا يسجل خروج الأجهزة الأخرى.</div>
+    <div className="settings-hint">لا نخزن كلمات المرور في المتصفح. يحفظ Supabase جلسة كل حساب بصورة مستقلة على هذا الجهاز ويجددها تلقائياً. تسجيل الخروج ينهي الجلسة الحالية على هذا الجهاز فقط، ولا ينهي جلسات الحساب على الأجهزة الأخرى.</div>
   </section>;
 }
 
