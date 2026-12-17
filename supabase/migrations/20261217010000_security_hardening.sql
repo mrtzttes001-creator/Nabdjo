@@ -103,6 +103,15 @@ begin
   if not private.has_restaurant_membership(new.restaurant_id) then
     raise exception 'Active restaurant membership required';
   end if;
+  if not exists (
+    select 1
+    from public.sales s
+    where s.id = new.sale_id
+      and s.restaurant_id = new.restaurant_id
+      and s.created_at = transaction_timestamp()
+  ) then
+    raise exception 'Sale items must be created in the same transaction as the sale';
+  end if;
   if new.quantity is null or new.quantity <= 0 or new.quantity > 10000 then
     raise exception 'Invalid item quantity';
   end if;
