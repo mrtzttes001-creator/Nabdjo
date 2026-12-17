@@ -54,7 +54,7 @@ npm run dev
    ~~~
 
 9. تأكد من وجود متغيرات البيئة الافتراضية للوظائف في مشروع Supabase. الوظيفة تحتاج URL ومفتاحاً عاماً ومفتاحاً سرياً؛ تقبل أسماء البيئة الحديثة `SUPABASE_PUBLISHABLE_KEY` و`SUPABASE_SECRET_KEY` أو الأسماء المتوافقة القديمة `SUPABASE_ANON_KEY` و`SUPABASE_SERVICE_ROLE_KEY`. **المفتاح السري لا يوضع في GitHub أو في متغيرات VITE أو داخل المتصفح.**
-10. فعّل GitHub Pages من Settings → Pages واختر GitHub Actions كمصدر النشر. سير العمل في `.github/workflows/deploy.yml` يبني وينشر النسخة عند وصول التغييرات إلى `main`.
+10. فعّل GitHub Pages من Settings → Pages واختر GitHub Actions كمصدر النشر. بعد ذلك أضف Repository Variable باسم `PAGES_ENABLED` وقيمة `true`. سير العمل يبني النسخة عند وصول التغييرات إلى `main`، ولا يبدأ النشر إلا بعد تفعيل هذا المتغير. أضف أيضاً `VITE_SUPABASE_URL` و`VITE_SUPABASE_PUBLISHABLE_KEY` كـ Repository Variables عند تجهيز Supabase.
 
 ## نموذج الصلاحيات
 
