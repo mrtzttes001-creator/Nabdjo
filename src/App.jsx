@@ -260,8 +260,21 @@ function App() {
           owner_password: values.ownerPassword,
         },
       });
-      if (invokeError) setError(invokeError.message || 'تعذر إنشاء حساب المطعم');
-      else {
+      if (invokeError) {
+        let message = invokeError.message || 'تعذر إنشاء حساب المطعم';
+        const response = invokeError.context;
+        if (response && typeof response.clone === 'function') {
+          try {
+            const payload = await response.clone().json();
+            if (typeof payload?.error === 'string' && payload.error.trim()) message = payload.error;
+            else if (typeof payload?.message === 'string' && payload.message.trim()) message = payload.message;
+            message += ` (HTTP ${response.status})`;
+          } catch {
+            // Keep the original Supabase error when the response is not JSON.
+          }
+        }
+        setError(message);
+      } else {
         const { data, error: listError } = await supabase.from('restaurants')
           .select('id, name, restaurant_type, code, status, created_at').order('created_at', { ascending: false });
         if (listError) setError(listError.message);
