@@ -736,17 +736,6 @@ function ProductsPage({ products, onAdd }) {
   </section>;
 }
 
-function CustomersPage({ customers, sales, onAdd }) {
-  const orderCount = (id) => sales.filter((sale) => sale.customer_id === id).length;
-  const amount = (id) => sales.filter((sale) => sale.customer_id === id).reduce((sum, sale) => sum + Number(sale.total_amount), 0);
-  return <section className="panel">
-    <div className="panel-header"><div><h2>قاعدة العملاء</h2><p>سجل العملاء المرتبطين بمشترياتهم المسجلة.</p></div><button className="primary-button" onClick={() => onAdd('customer')}><Plus size={16} />إضافة عميل</button></div>
-    {customers.length ? <div className="table-wrap"><table><thead><tr><th>العميل</th><th>رقم الهاتف</th><th>عدد المشتريات</th><th>إجمالي المشتريات</th><th>تاريخ الإضافة</th></tr></thead><tbody>
-      {customers.map((customer, index) => <tr key={customer.id}><td><div className="table-person"><span className={'mini-avatar avatar-' + (index % 4)}>{customer.name.slice(0, 1)}</span><strong>{customer.name}</strong></div></td><td dir="ltr">{customer.phone || '—'}</td><td>{orderCount(customer.id)}</td><td className="amount-cell">{money(amount(customer.id))}</td><td>{customer.created_at ? dateLabel(customer.created_at) : '—'}</td></tr>)}
-    </tbody></table></div> : <EmptyState title="لا يوجد عملاء مسجلون" text="يمكنك إضافة بيانات العميل وربطها بعمليات البيع عند الحاجة." />}
-  </section>;
-}
-
 function AnalyticsPage({ workspace, stats }) {
   const best = getBestProducts(workspace.sales || []);
   const sales = workspace.sales || [];
@@ -754,10 +743,10 @@ function AnalyticsPage({ workspace, stats }) {
   const max = Math.max(1, ...dailyRows.map(([, amount]) => amount));
   return <>
     <div className="metric-grid">
-      <MetricCard icon={Wallet} label="إجمالي المبيعات" value={money(sales.reduce((sum, sale) => sum + Number(sale.total_amount), 0))} foot="كل العمليات المسجلة" tone="blue" />
-      <MetricCard icon={ReceiptText} label="عدد العمليات" value={sales.length} foot="سجل المبيعات" tone="green" />
-      <MetricCard icon={Users} label="عملاء اليوم" value={stats.todayCustomers} foot="دون حفظ بيانات شخصية" tone="amber" />
-      <MetricCard icon={Package} label="الأصناف النشطة" value={workspace.products.filter((p) => p.is_active !== false).length} foot="في قائمة البيع" tone="purple" />
+      <MetricCard icon={Wallet} label="إجمالي المبيعات" value={money(stats.revenueAll)} foot="كل العمليات المسجلة" tone="blue" />
+      <MetricCard icon={ReceiptText} label="عدد العمليات" value={stats.totalCount} foot="سجل المبيعات" tone="green" />
+      <MetricCard icon={Users} label="عملاء اليوم" value={stats.todayCustomers} foot="عملاء معروفون أو زيارات مجهولة" tone="amber" />
+      <MetricCard icon={Package} label="الأصناف النشطة" value={stats.activeProducts} foot="في قائمة البيع" tone="purple" />
     </div>
     <div className="dashboard-grid analytics-grid">
       <section className="panel"><div className="panel-header"><div><h2>توزيع المبيعات حسب اليوم</h2><p>إجمالي القيم لكل يوم ظاهر في السجل.</p></div></div>
