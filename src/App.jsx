@@ -592,7 +592,7 @@ function AnalyticsPage({ workspace }) {
     </div>
     <div className="dashboard-grid analytics-grid">
       <section className="panel"><div className="panel-header"><div><h2>توزيع المبيعات حسب اليوم</h2><p>إجمالي القيم لكل يوم ظاهر في السجل.</p></div></div>
-        {dailyRows.length ? <div className="daily-bars">{dailyRows.map(([label, value]) => <div className="daily-row" key={label}><span>{label}</span><div className="daily-track"><i style={{ width: (value / max * 100) + '%' }} /></div><b>{money(value)}</b></div>) : <EmptyState title="لا تتوفر بيانات كافية" text="سجّل عمليات البيع لبدء التحليل." />}
+        {dailyRows.length ? <div className="daily-bars">{dailyRows.map(([label, value]) => <div className="daily-row" key={label}><span>{label}</span><div className="daily-track"><i style={{ width: (value / max * 100) + '%' }} /></div><b>{money(value)}</b></div>)}</div> : <EmptyState title="لا تتوفر بيانات كافية" text="سجّل عمليات البيع لبدء التحليل." />}
       </section>
       <section className="panel"><div className="panel-header"><div><h2>ترتيب الأصناف</h2><p>بحسب عدد الوحدات المباعة.</p></div></div><TopProducts products={best} /></section>
     </div>
