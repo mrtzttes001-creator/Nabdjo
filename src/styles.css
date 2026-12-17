@@ -190,3 +190,16 @@ tbody tr:hover{background:#1a2c3e}
   .platform-summary-strip{gap:8px 14px;font-size:9px;padding:11px}
   .switch-account-button{min-height:38px}
 }
+
+/* Saved-account switcher */
+.remembered-accounts{display:grid;gap:7px;margin:0 0 15px;padding:12px;background:#101d2b;border:1px solid #2d4155;border-radius:11px}
+.remembered-heading{font-size:10px;color:#aab9c7;margin-bottom:2px}
+.remembered-account{display:flex;align-items:center;gap:7px;min-width:0}
+.remembered-account-select{display:flex;align-items:center;gap:9px;flex:1;min-width:0;padding:9px;border:1px solid #2b4054;border-radius:8px;background:#17283a;color:#dbe5ee;text-align:right}
+.remembered-account-select.selected{border-color:#bda165;background:#263342}
+.remembered-avatar{width:30px;height:30px;flex:0 0 30px;display:grid;place-items:center;border-radius:8px;background:#21433f;color:#d9bd7c}
+.remembered-account-select>span:last-child{display:grid;gap:3px;min-width:0}
+.remembered-account-select strong{font-size:10px;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:right}
+.remembered-account-select small{font-size:9px;color:#9eafbd}
+.remembered-remove{width:31px;height:34px;display:grid;place-items:center;border:1px solid #34475a;border-radius:8px;background:transparent;color:#9aabba}
+.remembered-remove:hover{color:#f0a39b;border-color:#80534e;background:#392b2d}
