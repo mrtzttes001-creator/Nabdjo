@@ -31,8 +31,8 @@ jobs:
       - name: Build production app
         run: npm run build
         env:
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://gksalwndsopspwacokwz.supabase.co' }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_f5-5aqbRdh3kf5FLY8afnA__Nss_vzq' }}
+          VITE_SUPABASE_URL: 'https://gksalwndsopspwacokwz.supabase.co'
+          VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_f5-5aqbRdh3kf5FLY8afnA__Nss_vzq'
 
       - name: Verify generated site
         run: |
