@@ -1,4 +1,4 @@
-name: Nabdjo CI — build and optional Pages deployment
+name: Nabdjo — build and deploy to GitHub Pages
 
 on:
   push:
@@ -54,7 +54,6 @@ jobs:
       - name: Explain build and publishing status
         if: always()
         env:
-          PAGES_ENABLED: ${{ vars.PAGES_ENABLED }}
           PRIVATE_REPOSITORY: ${{ github.event.repository.private }}
         run: |
           {
@@ -75,7 +74,7 @@ jobs:
 
   deploy:
     name: Publish to GitHub Pages
-    if: github.event_name != 'pull_request' && vars.PAGES_ENABLED == 'true'
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:
