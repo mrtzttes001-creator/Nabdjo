@@ -1125,7 +1125,7 @@ function ResetRestaurantPasswordForm({ restaurant, busy, onSubmit }) {
     <Field label="كلمة المرور الجديدة"><input type="password" value={password} onChange={(event) => { setPassword(event.target.value); setValidationError(''); }} minLength="12" maxLength="128" autoComplete="new-password" required /></Field>
     <Field label="تأكيد كلمة المرور"><input type="password" value={confirmPassword} onChange={(event) => { setConfirmPassword(event.target.value); setValidationError(''); }} minLength="12" maxLength="128" autoComplete="new-password" required /></Field>
     {validationError && <p className="form-error" role="alert">{validationError}</p>}
-    <div className="settings-hint">ستُستبدل كلمة المرور الحالية بهذه الكلمة. لن تُعرض كلمة المرور القديمة أو تُخزّن في سجل المطعم.</div>
+    <div className="settings-hint">ستُستبدل كلمة المرور الحالية بهذه الكلمة. لن تُعرض كلمة المرور القديمة أو تُخزّن في سجل المطعم. الجلسات المفتوحة مسبقاً قد تستمر حتى انتهاء صلاحية رمز الدخول الحالي؛ كلمة المرور الجديدة مطلوبة عند تسجيل الدخول مجدداً.</div>
     <button className="primary-button full-button" type="submit" disabled={busy || !manager?.id}>{busy ? 'جارٍ التحديث…' : 'تأكيد إعادة تعيين كلمة المرور'}<KeyRound size={16} /></button>
   </form>;
 }
