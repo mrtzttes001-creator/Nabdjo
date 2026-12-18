@@ -3,7 +3,7 @@ import {
   Activity, ArrowDownLeft, ArrowLeft, ArrowUpLeft, BadgeCheck, BarChart3,
   Bell, CalendarDays, Check, ChevronDown, ChevronLeft, CircleDollarSign,
   Clock3, Download, Eye, FileSpreadsheet, LayoutDashboard, LogOut, Menu,
-  ArrowLeftRight, RefreshCw,
+  ArrowLeftRight, RefreshCw, MailCheck, ImagePlus, ClipboardList,
   MoreHorizontal, Package, Plus, ReceiptText, Search, Settings, ShieldCheck,
   ShoppingBag, Store, TrendingDown, TrendingUp, Users, UserRound, Pencil, KeyRound, Utensils, Wallet,
   X, Zap,
