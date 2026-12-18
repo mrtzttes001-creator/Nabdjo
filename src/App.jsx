@@ -73,6 +73,8 @@ function App() {
   });
   const [account, setAccount] = useState(null);
   const [restaurants, setRestaurants] = useState([]);
+  const [applications, setApplications] = useState([]);
+  const [registrationInfo, setRegistrationInfo] = useState(null);
   const [platformMetrics, setPlatformMetrics] = useState({
     today_sales: 0, today_customers: 0, today_revenue: 0, total_sales: 0,
     total_revenue: 0, total_restaurants: 0, active_restaurants: 0,
@@ -127,6 +129,13 @@ function App() {
     const data = await invokeRestaurantAdmin({ action: 'list' }, authClient);
     const rows = data.restaurants || [];
     if (authClient === getActiveSupabaseClient()) setRestaurants(rows);
+    return rows;
+  };
+
+  const loadRegistrationApplications = async (authClient = getActiveSupabaseClient()) => {
+    const data = await invokeRestaurantAdmin({ action: 'list_applications' }, authClient);
+    const rows = data.applications || [];
+    if (authClient === getActiveSupabaseClient()) setApplications(rows);
     return rows;
   };
 
@@ -217,17 +226,30 @@ function App() {
       if (profile.role === 'platform_admin') {
         await loadManagedRestaurants(authClient);
         if (!isCurrentClient()) return;
+        await loadRegistrationApplications(authClient);
+        if (!isCurrentClient()) return;
         await loadPlatformMetrics(authClient);
         if (!isCurrentClient()) return;
         setView('platform');
       } else {
         const { data: membership, error: memberError } = await authClient
           .from('restaurant_memberships')
-          .select('restaurant_id, restaurants(id, name, restaurant_type, code, status)')
+          .select('restaurant_id, restaurants(id, name, restaurant_type, code, status, owner_name, owner_phone, governorate, logo_url)')
           .eq('user_id', currentSession.user.id).eq('is_active', true).limit(1).maybeSingle();
         if (!isCurrentClient()) return;
         if (memberError) throw memberError;
-        if (!membership?.restaurants) throw new Error('هذا الحساب غير مرتبط بمطعم نشط. تواصل مع مدير المنصة.');
+        if (!membership?.restaurants) {
+          const { data: application, error: applicationError } = await authClient.functions.invoke('complete-restaurant-registration', { body: {} });
+          if (applicationError) throw applicationError;
+          if (application?.status && application.status !== 'no_application') {
+            if (!isCurrentClient()) return;
+            setRegistrationInfo(application);
+            setView('registration-status');
+            return;
+          }
+          throw new Error('هذا الحساب غير مرتبط بمطعم نشط ولا يوجد طلب تسجيل. تواصل مع مدير المنصة.');
+        }
+        setRegistrationInfo(null);
         if (membership.restaurants.status !== 'active') throw new Error('حساب المطعم موقوف حالياً. تواصل مع مدير المنصة.');
         setRestaurant(membership.restaurants);
         await loadWorkspace(membership.restaurant_id, authClient);
@@ -731,7 +753,18 @@ function App() {
     return <SetupRequiredScreen portal={portal} onPortalChange={changePortal} />;
   }
   if (isSupabaseConfigured && !session && !account) {
-    return <LoginScreen portal={portal} onPortalChange={changePortal} onSubmit={handleLogin} busy={busy} error={error} email={loginEmail} onEmailChange={setLoginEmail} />;
+    return <LoginScreen
+      portal={portal} onPortalChange={changePortal} onSubmit={handleLogin}
+      busy={busy} error={error} email={loginEmail} onEmailChange={setLoginEmail}
+      onRegister={handleRestaurantRegistration} onResendConfirmation={handleResendConfirmation}
+    />;
+  }
+  if (isSupabaseConfigured && session && account?.role === 'restaurant_manager' && registrationInfo && ['awaiting_email','pending_review','rejected'].includes(registrationInfo.status)) {
+    return <RestaurantApplicationStatusScreen
+      info={registrationInfo}
+      onRefresh={() => loadAccount(session, getActiveSupabaseClient()).catch((err) => setError(err.message || 'تعذر تحديث الطلب'))}
+      onLogout={handleLogout}
+    />;
   }
   if (isSupabaseConfigured && session && !account && loading) return <div className="screen-center"><div className="loader" /><p>جارٍ تحميل الحساب…</p></div>;
   if (isSupabaseConfigured && session && !account && !loading) return <SessionRecoveryScreen
@@ -788,6 +821,7 @@ function App() {
         {isPlatform && <PlatformPage
           view={view} restaurants={isDemo ? demoData.restaurants : restaurants}
           metrics={platformMetrics} metricsError={platformMetricsError}
+          applications={applications} onReviewApplication={handleReviewApplication}
           isDemo={isDemo} onCreate={() => { setError(''); setModal('restaurant'); }}
           account={account} rememberedAccounts={rememberedAccounts}
           onSelectAccount={handleSelectRememberedAccount} onForgetAccount={handleForgetAccount}
