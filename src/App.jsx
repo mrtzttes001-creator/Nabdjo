@@ -877,8 +877,48 @@ function PortalSwitch({ portal, onChange }) {
   </div>;
 }
 
-function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onEmailChange }) {
+function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onEmailChange, onRegister, onResendConfirmation }) {
   const isPlatformPortal = portal === 'platform';
+  const [showRegistration, setShowRegistration] = useState(false);
+  const [submittedEmail, setSubmittedEmail] = useState('');
+
+  const submitRegistration = async (values) => {
+    try {
+      const sentTo = await onRegister(values);
+      setSubmittedEmail(sentTo);
+    } catch {
+      // The parent stores the detailed server validation message.
+    }
+  };
+
+  if (submittedEmail) return <div className="login-shell">
+    <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
+    <div className="login-card registration-success">
+      <div className="login-icon"><MailCheck size={25} /></div>
+      <p className="eyebrow">الخطوة الأولى اكتملت</p>
+      <h1>تحقق من بريدك الإلكتروني</h1>
+      <p className="muted">أرسلنا رابط تأكيد إلى البريد التالي. افتح الرسالة واضغط رابط التحقق لإثبات ملكية البريد الإلكتروني.</p>
+      <div className="verification-email" dir="ltr">{submittedEmail}</div>
+      <div className="settings-hint">بعد تأكيد البريد، يصبح الطلب جاهزاً لمراجعة مدير المنصة. لن يتم تفعيل المطعم أو فتح لوحة الإدارة قبل موافقة المدير.</div>
+      <button className="primary-button full-button" type="button" disabled={busy} onClick={() => onResendConfirmation(submittedEmail)}>{busy ? 'جارٍ الإرسال…' : 'إعادة إرسال رسالة التحقق'}<MailCheck size={17} /></button>
+      <button className="secondary-button full-button" type="button" onClick={() => { setSubmittedEmail(''); setShowRegistration(false); }}>العودة إلى تسجيل الدخول</button>
+    </div>
+    <div className="login-bottom">Nabdjo · تحقق البريد وموافقة الإدارة قبل التفعيل</div>
+  </div>;
+
+  if (showRegistration && !isPlatformPortal) return <div className="login-shell">
+    <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
+    <div className="login-card registration-card">
+      <div className="login-icon"><Store size={24} /></div>
+      <p className="eyebrow">طلب انضمام مطعم جديد</p>
+      <h1>أنشئ طلب حساب مطعم</h1>
+      <p className="muted">أدخل بيانات المطعم وصاحبه. يجب تأكيد البريد الإلكتروني، ثم اعتماد الطلب من مدير المنصة قبل تفعيل الحساب.</p>
+      <RestaurantRegistrationForm busy={busy} error={error} onSubmit={submitRegistration} />
+      <button type="button" className="text-link registration-back" onClick={() => setShowRegistration(false)}>لديك حساب بالفعل؟ تسجيل الدخول</button>
+    </div>
+    <div className="login-bottom">Nabdjo · التسجيل متاح لأصحاب المطاعم</div>
+  </div>;
+
   return <div className="login-shell">
     <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
     <div className="login-card">
@@ -893,9 +933,80 @@ function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onE
         {error && <div className="form-error" role="alert">{error}</div>}
         <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ التحقق…' : 'تسجيل الدخول'}<ArrowLeft size={17} /></button>
       </form>
-      <div className="login-foot"><ShieldCheck size={15} /> لا يوجد تسجيل عام. الحسابات ينشئها مدير المنصة، وتُراجع صلاحيتها من قاعدة البيانات عند كل دخول.</div>
+      {!isPlatformPortal && <button className="secondary-button full-button register-entry-button" type="button" onClick={() => setShowRegistration(true)}>تسجيل مطعم جديد <Plus size={16} /></button>}
+      <div className="login-foot"><ShieldCheck size={15} /> تسجيل المطاعم يتطلب تأكيد البريد الإلكتروني وموافقة مدير المنصة قبل إنشاء مساحة العمل.</div>
     </div>
     <div className="login-bottom">Nabdjo · Restaurant Management Platform</div>
+  </div>;
+}
+
+function RestaurantRegistrationForm({ busy, error, onSubmit }) {
+  const [ownerName, setOwnerName] = useState('');
+  const [ownerPhone, setOwnerPhone] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [restaurantName, setRestaurantName] = useState('');
+  const [restaurantType, setRestaurantType] = useState('مطعم عام');
+  const [governorate, setGovernorate] = useState('عمان');
+  const [logo, setLogo] = useState(null);
+  const [validationError, setValidationError] = useState('');
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (password.length < 12 || password.length > 128) { setValidationError('كلمة المرور يجب أن تكون بين 12 و128 حرفاً.'); return; }
+    if (password !== confirmPassword) { setValidationError('تأكيد كلمة المرور غير مطابق.'); return; }
+    if (!/^[+0-9 ()-]{7,25}$/.test(ownerPhone.trim())) { setValidationError('أدخل رقم هاتف صحيحاً للتواصل.'); return; }
+    if (!logo) { setValidationError('أرفق صورة أو شعاراً للمطعم.'); return; }
+    setValidationError('');
+    onSubmit({ ownerName, ownerPhone: ownerPhone.trim(), email: email.trim().toLowerCase(), password, restaurantName, restaurantType, governorate, logo });
+  };
+
+  return <form className="form-stack registration-form" onSubmit={submit}>
+    <label>اسم صاحب المطعم<input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} required minLength="2" maxLength="90" autoComplete="name" placeholder="الاسم الكامل" /></label>
+    <label>رقم الهاتف للتواصل<input value={ownerPhone} onChange={(e) => setOwnerPhone(e.target.value)} required inputMode="tel" autoComplete="tel" dir="ltr" placeholder="+962 7X XXX XXXX" /></label>
+    <label>البريد الإلكتروني<input type="email" value={email} onChange={(e) => setEmail(e.target.value)} required autoComplete="email" dir="ltr" placeholder="name@example.com" /></label>
+    <label>كلمة المرور<input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required minLength="12" maxLength="128" autoComplete="new-password" /></label>
+    <label>تأكيد كلمة المرور<input type="password" value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)} required minLength="12" maxLength="128" autoComplete="new-password" /></label>
+    <div className="registration-fields-divider">بيانات المطعم</div>
+    <label>اسم المطعم<input value={restaurantName} onChange={(e) => setRestaurantName(e.target.value)} required minLength="2" maxLength="90" placeholder="اسم المطعم كما يظهر للعملاء" /></label>
+    <label>نوع المطعم<select value={restaurantType} onChange={(e) => setRestaurantType(e.target.value)} required>
+      <option>مطعم عام</option><option>وجبات سريعة</option><option>شاورما</option><option>بيتزا ومخبوزات</option><option>برغر</option><option>دجاج وبروستد</option><option>مقهى</option><option>حلويات</option><option>مأكولات شعبية</option><option>مأكولات صحية</option><option>أخرى</option>
+    </select></label>
+    <label>المحافظة<select value={governorate} onChange={(e) => setGovernorate(e.target.value)} required>
+      <option>عمان</option><option>إربد</option><option>الزرقاء</option><option>البلقاء</option><option>المفرق</option><option>جرش</option><option>عجلون</option><option>مادبا</option><option>الكرك</option><option>الطفيلة</option><option>معان</option><option>العقبة</option>
+    </select></label>
+    <label className="logo-upload-field"><span>صورة أو شعار المطعم</span><span className="logo-upload-control"><ImagePlus size={18} />{logo ? logo.name : 'اختر صورة للمطعم'}</span><input type="file" accept="image/jpeg,image/png,image/webp" required onChange={(e) => { setLogo(e.target.files?.[0] || null); setValidationError(''); }} /><small>JPG أو PNG أو WEBP · الحد الأقصى 5 ميغابايت</small></label>
+    <label className="registration-honeypot" aria-hidden="true">Website<input name="website" tabIndex="-1" autoComplete="off" /></label>
+    {(validationError || error) && <div className="form-error" role="alert">{validationError || error}</div>}
+    <div className="settings-hint">سنرسل رسالة إلى بريدك الإلكتروني لتأكيد ملكيته. لن يتم إنشاء المطعم أو فتح لوحة الإدارة إلا بعد موافقة مدير المنصة.</div>
+    <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ إرسال الطلب…' : 'إرسال طلب التسجيل'}<ArrowLeft size={17} /></button>
+  </form>;
+}
+
+function RestaurantApplicationStatusScreen({ info, onRefresh, onLogout }) {
+  const awaitingEmail = info.status === 'awaiting_email';
+  const rejected = info.status === 'rejected';
+  return <div className="login-shell">
+    <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
+    <div className="login-card application-status-card">
+      <div className="login-icon">{awaitingEmail ? <MailCheck size={24} /> : rejected ? <ShieldCheck size={24} /> : <Clock3 size={24} />}</div>
+      <p className="eyebrow">طلب تسجيل المطعم</p>
+      <h1>{awaitingEmail ? 'أكد بريدك الإلكتروني' : rejected ? 'لم تتم الموافقة على الطلب' : 'طلبك قيد المراجعة'}</h1>
+      <p className="muted">{awaitingEmail
+        ? 'لم يكتمل تأكيد ملكية البريد بعد. افتح رسالة التحقق المرسلة إلى بريدك الإلكتروني ثم أعد فحص حالة الطلب.'
+        : rejected
+          ? 'لم تتم الموافقة على طلب الانضمام. يمكنك التواصل مع إدارة المنصة لمعرفة التفاصيل.'
+          : 'تم التحقق من بريدك الإلكتروني ووصل طلبك إلى مدير المنصة. ستفتح مساحة عمل المطعم بعد اعتماد الطلب.'}</p>
+      <div className="application-status-details">
+        <div><span>المطعم</span><strong>{info.restaurant_name || '—'}</strong></div>
+        <div><span>حالة الطلب</span><strong>{awaitingEmail ? 'بانتظار تأكيد البريد' : rejected ? 'مرفوض' : 'بانتظار موافقة المدير'}</strong></div>
+      </div>
+      {info.review_note && <div className="settings-hint">{info.review_note}</div>}
+      <button className="primary-button full-button" type="button" onClick={onRefresh}>تحديث حالة الطلب <RefreshCw size={16} /></button>
+      <button className="secondary-button full-button" type="button" onClick={onLogout}>تسجيل الخروج <LogOut size={16} /></button>
+    </div>
+    <div className="login-bottom">Nabdjo · لا يتم تفعيل الحساب قبل مراجعة الطلب</div>
   </div>;
 }
 
