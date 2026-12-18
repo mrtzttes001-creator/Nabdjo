@@ -774,6 +774,7 @@ function App() {
     return <RestaurantApplicationStatusScreen
       info={registrationInfo}
       onRefresh={() => loadAccount(session, getActiveSupabaseClient()).catch((err) => setError(err.message || 'تعذر تحديث الطلب'))}
+      onResendConfirmation={() => handleResendConfirmation(registrationInfo.email)}
       onLogout={handleLogout}
     />;
   }
@@ -1033,7 +1034,7 @@ function RestaurantRegistrationForm({ busy, error, onSubmit }) {
   </form>;
 }
 
-function RestaurantApplicationStatusScreen({ info, onRefresh, onLogout }) {
+function RestaurantApplicationStatusScreen({ info, onRefresh, onResendConfirmation, onLogout }) {
   const awaitingEmail = info.status === 'awaiting_email';
   const rejected = info.status === 'rejected';
   return <div className="login-shell">
@@ -1052,6 +1053,7 @@ function RestaurantApplicationStatusScreen({ info, onRefresh, onLogout }) {
         <div><span>حالة الطلب</span><strong>{awaitingEmail ? 'بانتظار تأكيد البريد' : rejected ? 'مرفوض' : 'بانتظار موافقة المدير'}</strong></div>
       </div>
       {info.review_note && <div className="settings-hint">{info.review_note}</div>}
+      {awaitingEmail && <button className="secondary-button full-button" type="button" onClick={onResendConfirmation}>إعادة إرسال رسالة التحقق <MailCheck size={16} /></button>}
       <button className="primary-button full-button" type="button" onClick={onRefresh}>تحديث حالة الطلب <RefreshCw size={16} /></button>
       <button className="secondary-button full-button" type="button" onClick={onLogout}>تسجيل الخروج <LogOut size={16} /></button>
     </div>
