@@ -389,7 +389,7 @@ function App() {
         password: values.password,
         options: {
           data: { full_name: values.ownerName },
-          emailRedirectTo: window.location.origin + window.location.pathname + '?portal=restaurant',
+          emailRedirectTo: 'https://mrtzttes001-creator.github.io/Nabdjo/?portal=restaurant',
         },
       });
       if (signupError) throw signupError;
@@ -459,7 +459,7 @@ function App() {
       const { error: resendError } = await selected.client.auth.resend({
         type: 'signup',
         email,
-        options: { emailRedirectTo: window.location.origin + window.location.pathname + '?portal=restaurant' },
+        options: { emailRedirectTo: 'https://mrtzttes001-creator.github.io/Nabdjo/?portal=restaurant' },
       });
       if (resendError) throw resendError;
       notify('أعدنا إرسال رسالة التحقق. افحص الوارد والبريد غير المرغوب فيه.');
