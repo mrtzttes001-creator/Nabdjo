@@ -473,3 +473,11 @@ tbody tr:hover{background:rgba(58,80,144,.11)}
   .application-card-actions{flex-direction:column}
   .application-status-details{grid-template-columns:1fr}
 }
+
+
+/* Secure account recovery */
+.forgot-password-link{display:block;margin:12px auto 0;padding:5px 10px;background:transparent;border:0;color:#aa9aff;font-size:11px;font-weight:700;cursor:pointer}
+.forgot-password-link:hover,.registration-back:hover{color:#d3c4ff;text-decoration:underline}
+.recovery-form{margin-top:15px}
+.recovery-form label{gap:7px}
+.recovery-form input{min-height:45px}
