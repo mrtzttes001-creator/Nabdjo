@@ -777,13 +777,13 @@ function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCrea
 function RestaurantPage({ view, restaurant, workspace, stats, sales, query, setQuery, onAdd, onExport, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
   const title = navManager.find((item) => item.id === view)?.label || 'نظرة عامة';
   return <div className="page-wrap">
-    <div className="page-heading">
-      <div><p className="eyebrow">{restaurant?.name || 'مساحة المطعم'}</p><h1>{view === 'overview' ? 'مرحباً بك في لوحة مطعمك' : title}</h1><p className="muted">{view === 'overview' ? 'هذه نظرة مركزة على حركة العمل وأداء المطعم.' : 'إدارة منظمة تساعدك على متابعة التفاصيل اليومية.'}</p></div>
+    {view !== 'overview' && <div className="page-heading">
+      <div><p className="eyebrow">{restaurant?.name || 'مساحة المطعم'}</p><h1>{title}</h1><p className="muted">إدارة منظمة تساعدك على متابعة التفاصيل اليومية.</p></div>
       <div className="heading-actions">
         {view === 'reports' && <button className="secondary-button" onClick={onExport}><Download size={16} />تصدير CSV</button>}
       </div>
-    </div>
-    {view === 'overview' && <Overview workspace={workspace} stats={stats} onAdd={onAdd} />}
+    </div>}
+    {view === 'overview' && <Overview workspace={workspace} stats={stats} onAdd={onAdd} restaurant={restaurant} />}
     {view === 'sales' && <SalesPage sales={sales} query={query} setQuery={setQuery} onAdd={onAdd} />}
     {view === 'products' && <ProductsPage products={workspace.products} onAdd={onAdd} />}
     {view === 'analytics' && <AnalyticsPage workspace={workspace} stats={stats} />}
@@ -805,13 +805,51 @@ function MetricCard({ icon: Icon, label, value, foot, tone = 'blue', trend }) {
   </div>;
 }
 
-function Overview({ workspace, stats, onAdd }) {
+function Overview({ workspace, stats, onAdd, restaurant }) {
   const chart = stats.salesByDay || [];
   const max = Math.max(1, ...chart.map((item) => Number(item.revenue || 0)));
   const best = getBestProducts(workspace.sales || []);
   return <>
+    <section className="dashboard-hero">
+      <div className="hero-copy">
+        <p className="hero-eyebrow"><span /> مساحة إدارة المطعم</p>
+        <h1>مرحباً بك في <strong>لوحة مطعمك</strong></h1>
+        <p className="hero-description">{restaurant?.name ? <><strong>{restaurant.name}</strong> · </> : null}رؤية أوضح لحركة المبيعات وأداء الأصناف، وأدوات يومية تساعدك على إدارة مطعمك من مكان واحد.</p>
+        <div className="hero-meta">
+          <span><CalendarDays size={14} />{todayLabel}</span>
+          <span><ShieldCheck size={14} />بيانات مساحة مستقلة</span>
+        </div>
+      </div>
+      <div className="hero-visual" aria-hidden="true">
+        <div className="hero-orbit hero-orbit-one" />
+        <div className="hero-orbit hero-orbit-two" />
+        <div className="hero-report-window">
+          <div className="hero-report-top">
+            <span>مؤشرات الأداء</span>
+            <div className="hero-window-dots"><i /><i /><i /></div>
+          </div>
+          <div className="hero-report-content">
+            <div className="hero-report-lines"><i /><i /><i /></div>
+            <div className="hero-bars-art">
+              <i style={{ height: '34%' }} /><i style={{ height: '55%' }} /><i style={{ height: '43%' }} />
+              <i style={{ height: '72%' }} /><i style={{ height: '61%' }} /><i style={{ height: '88%' }} />
+            </div>
+            <svg className="hero-trend-art" viewBox="0 0 300 100" preserveAspectRatio="none">
+              <path d="M4 82 C36 76 39 48 72 57 S113 78 143 44 S183 52 207 28 S256 39 296 8" />
+              <path className="hero-trend-glow" d="M4 82 C36 76 39 48 72 57 S113 78 143 44 S183 52 207 28 S256 39 296 8" />
+            </svg>
+          </div>
+        </div>
+        <div className="hero-floating-card">
+          <span><Activity size={17} /></span>
+          <div><small>مساحة موحدة</small><strong>كل مؤشراتك في مكان واحد</strong></div>
+        </div>
+      </div>
+      <div className="hero-light hero-light-one" />
+      <div className="hero-light hero-light-two" />
+    </section>
     <div className="metric-grid">
-      <MetricCard icon={Wallet} label="مبيعات اليوم" value={money(stats.revenueToday)} foot="إجمالي ما سُجل اليوم" tone="blue" trend="+8.4%" />
+      <MetricCard icon={Wallet} label="مبيعات اليوم" value={money(stats.revenueToday)} foot="إجمالي ما سُجل اليوم" tone="blue" />
       <MetricCard icon={Users} label="عملاء اليوم" value={stats.todayCustomers} foot="دون الحاجة إلى تسجيل الأسماء" tone="green" />
       <MetricCard icon={ShoppingBag} label="المنتجات المباعة" value={stats.soldUnits} foot="إجمالي الكميات المسجلة" tone="amber" />
       <MetricCard icon={CircleDollarSign} label="متوسط الفاتورة" value={money(stats.average)} foot="لكل عملية بيع" tone="purple" />
@@ -908,7 +946,7 @@ function SettingsPage({ restaurant, account, rememberedAccounts, onSelectAccount
 function AccountSettingsPanel({ account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
   return <section className="panel account-settings-panel">
     <div className="panel-header">
-      <div><h2>الحسابات المحفوظة على هذا الجهاز</h2><p>اختر الحساب المطلوب لفتح جلسته المحفوظة دون إعادة إدخال كلمة المرور ما دامت صالحة.</p></div>
+      <div><h2>إدارة الحسابات والجلسات</h2><p>افتح حساباً محفوظاً، أو سجّل الدخول بحساب آخر، أو أنهِ جلسة هذا الجهاز من هنا.</p></div>
       <span className="soft-tag"><ShieldCheck size={14} />جلسات مستقلة</span>
     </div>
     <div className="saved-account-list">
