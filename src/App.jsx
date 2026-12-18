@@ -65,6 +65,7 @@ function App() {
   const portalRef = useRef(portal);
   const [view, setView] = useState('platform');
   const [session, setSession] = useState(null);
+  const [recoveryMode, setRecoveryMode] = useState(() => new URLSearchParams(window.location.search).get('auth') === 'recovery');
   const [authStorageKey, setAuthStorageKey] = useState(getActiveSupabaseStorageKey);
   const [loginEmail, setLoginEmail] = useState('');
   const [rememberedAccounts, setRememberedAccounts] = useState(() => {
@@ -157,7 +158,16 @@ function App() {
       if (!active || authClient !== getActiveSupabaseClient()) return;
       if (data.session) {
         setSession(data.session);
-        await loadAccount(data.session, authClient);
+        const recoveryRequested = new URLSearchParams(window.location.search).get('auth') === 'recovery';
+        if (recoveryRequested) {
+          setRecoveryMode(true);
+          portalRef.current = 'platform';
+          setPortal('platform');
+          setLoginEmail(data.session.user.email || '');
+          setLoading(false);
+        } else {
+          await loadAccount(data.session, authClient);
+        }
       } else {
         setLoading(false);
       }
@@ -168,9 +178,19 @@ function App() {
         setLoading(false);
       }
     });
-    const { data: listener } = authClient.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: listener } = authClient.auth.onAuthStateChange((event, nextSession) => {
       if (!active || authClient !== getActiveSupabaseClient()) return;
       setSession(nextSession);
+      const recoveryRequested = event === 'PASSWORD_RECOVERY' ||
+        new URLSearchParams(window.location.search).get('auth') === 'recovery';
+      if (nextSession && recoveryRequested) {
+        setRecoveryMode(true);
+        portalRef.current = 'platform';
+        setPortal('platform');
+        setLoginEmail(nextSession.user.email || '');
+        setLoading(false);
+        return;
+      }
       if (nextSession) {
         setTimeout(() => {
           if (active && authClient === getActiveSupabaseClient()) {
@@ -377,6 +397,69 @@ function App() {
     } finally {
       setBusy(false);
     }
+  };
+
+  const handleForgotPassword = async (emailValue) => {
+    const email = String(emailValue || '').trim().toLowerCase();
+    if (!email) {
+      setError('أدخل البريد الإلكتروني أولاً.');
+      return false;
+    }
+    setBusy(true); setError('');
+    try {
+      const selected = await activateSupabaseAccount(email);
+      setAuthStorageKey(selected.storageKey);
+      const { error: resetError } = await selected.client.auth.resetPasswordForEmail(email, {
+        redirectTo: 'https://mrtzttes001-creator.github.io/Nabdjo/?portal=platform&auth=recovery',
+      });
+      if (resetError) throw resetError;
+      setLoginEmail(email);
+      return true;
+    } catch (resetError) {
+      setError(resetError.message || 'تعذر إرسال رسالة استعادة كلمة المرور.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePasswordRecovery = async (newPassword) => {
+    setBusy(true); setError('');
+    try {
+      const authClient = getActiveSupabaseClient();
+      const { error: updateError } = await authClient.auth.updateUser({ password: newPassword });
+      if (updateError) throw updateError;
+      return true;
+    } catch (updateError) {
+      setError(updateError.message || 'تعذر تحديث كلمة المرور.');
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const finishPasswordRecovery = async () => {
+    const recoveredEmail = session?.user?.email || loginEmail;
+    const authClient = getActiveSupabaseClient();
+    const { error: signOutError } = await authClient.auth.signOut({ scope: 'local' });
+    if (signOutError) {
+      setError('تم تحديث كلمة المرور، لكن تعذر إنهاء جلسة الاستعادة. سجّل الخروج يدوياً قبل الدخول من جديد.');
+      return;
+    }
+    setSession(null);
+    setAccount(null);
+    setRestaurant(null);
+    setWorkspace({ products: [], customers: [], sales: [], metrics: null });
+    setRecoveryMode(false);
+    portalRef.current = 'platform';
+    setPortal('platform');
+    setLoginEmail(recoveredEmail);
+    setError('');
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.delete('auth');
+    nextUrl.searchParams.set('portal', 'platform');
+    nextUrl.hash = '';
+    window.history.replaceState({}, '', nextUrl);
   };
 
   const handleRestaurantRegistration = async (values) => {
@@ -763,11 +846,21 @@ function App() {
   if (!isSupabaseConfigured && !demoEnabled) {
     return <SetupRequiredScreen portal={portal} onPortalChange={changePortal} />;
   }
+  if (recoveryMode && session) {
+    return <PasswordRecoveryScreen
+      email={session.user.email || loginEmail}
+      busy={busy}
+      error={error}
+      onSubmit={handlePasswordRecovery}
+      onFinish={finishPasswordRecovery}
+    />;
+  }
   if (isSupabaseConfigured && !session && !account) {
     return <LoginScreen
       portal={portal} onPortalChange={changePortal} onSubmit={handleLogin}
       busy={busy} error={error} email={loginEmail} onEmailChange={setLoginEmail}
       onRegister={handleRestaurantRegistration} onResendConfirmation={handleResendConfirmation}
+      onForgotPassword={handleForgotPassword}
     />;
   }
   if (isSupabaseConfigured && session && account?.role === 'restaurant_manager' && registrationInfo && ['awaiting_email','pending_review','rejected','approved'].includes(registrationInfo.status)) {
@@ -924,11 +1017,14 @@ function PortalSwitch({ portal, onChange }) {
   </div>;
 }
 
-function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onEmailChange, onRegister, onResendConfirmation }) {
+function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onEmailChange, onRegister, onResendConfirmation, onForgotPassword }) {
   const isPlatformPortal = portal === 'platform';
   const [showRegistration, setShowRegistration] = useState(false);
+  const [showForgotPassword, setShowForgotPassword] = useState(false);
+  const [resetEmailSent, setResetEmailSent] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState('');
   const [resendNotice, setResendNotice] = useState('');
+  const [resetEmail, setResetEmail] = useState(email || '');
 
   const submitRegistration = async (values) => {
     try {
@@ -938,6 +1034,35 @@ function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onE
       // The parent stores the detailed server validation message.
     }
   };
+
+
+  if (showForgotPassword) return <div className="login-shell">
+    <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
+    <div className="login-card">
+      <div className="login-icon">{resetEmailSent ? <MailCheck size={24} /> : <KeyRound size={24} />}</div>
+      <p className="eyebrow">استعادة الوصول إلى الحساب</p>
+      <h1>{resetEmailSent ? 'تحقق من بريدك الإلكتروني' : 'نسيت كلمة المرور؟'}</h1>
+      {resetEmailSent ? <>
+        <p className="muted">إذا كان هذا البريد مسجلاً، فستصلك رسالة تحتوي رابطاً آمناً لإعادة تعيين كلمة المرور.</p>
+        <div className="verification-email" dir="ltr">{resetEmail}</div>
+        <div className="settings-hint">افتح الرسالة من الجهاز نفسه واضغط الرابط. ستعود إلى Nabdjo لتعيين كلمة مرور جديدة.</div>
+        <button className="primary-button full-button" type="button" onClick={() => { setShowForgotPassword(false); setResetEmailSent(false); }}>العودة إلى تسجيل الدخول</button>
+      </> : <>
+        <p className="muted">أدخل بريد حساب مدير المنصة. سنرسل رابط استعادة إلى البريد دون كشف ما إذا كان الحساب مسجلاً أم لا.</p>
+        <form className="form-stack" onSubmit={async (event) => {
+          event.preventDefault();
+          const sent = await onForgotPassword(resetEmail);
+          if (sent) setResetEmailSent(true);
+        }}>
+          <label>البريد الإلكتروني<input type="email" required autoComplete="email" dir="ltr" value={resetEmail} onChange={(event) => setResetEmail(event.target.value)} placeholder="name@example.com" /></label>
+          {error && <div className="form-error" role="alert">{error}</div>}
+          <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ الإرسال…' : 'إرسال رابط الاستعادة'}<ArrowLeft size={17} /></button>
+        </form>
+        <button className="text-link registration-back" type="button" onClick={() => setShowForgotPassword(false)}>العودة إلى تسجيل الدخول</button>
+      </>}
+    </div>
+    <div className="login-bottom">Nabdjo · استعادة كلمة المرور عبر البريد الإلكتروني</div>
+  </div>;
 
   if (submittedEmail) return <div className="login-shell">
     <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
@@ -982,10 +1107,51 @@ function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onE
         {error && <div className="form-error" role="alert">{error}</div>}
         <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ التحقق…' : 'تسجيل الدخول'}<ArrowLeft size={17} /></button>
       </form>
+      <button type="button" className="text-link forgot-password-link" onClick={() => { setResetEmail(email || ''); setShowForgotPassword(true); setResetEmailSent(false); }}>نسيت كلمة المرور؟</button>
       {!isPlatformPortal && <button className="secondary-button full-button register-entry-button" type="button" onClick={() => setShowRegistration(true)}>تسجيل مطعم جديد <Plus size={16} /></button>}
       <div className="login-foot"><ShieldCheck size={15} /> تسجيل المطاعم يتطلب تأكيد البريد الإلكتروني وموافقة مدير المنصة قبل إنشاء مساحة العمل.</div>
     </div>
     <div className="login-bottom">Nabdjo · Restaurant Management Platform</div>
+  </div>;
+}
+
+function PasswordRecoveryScreen({ email, busy, error, onSubmit, onFinish }) {
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [validationError, setValidationError] = useState('');
+  const [updated, setUpdated] = useState(false);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (password.length < 12 || password.length > 128) {
+      setValidationError('كلمة المرور يجب أن تكون بين 12 و128 حرفاً.');
+      return;
+    }
+    if (password !== confirmPassword) {
+      setValidationError('تأكيد كلمة المرور غير مطابق.');
+      return;
+    }
+    setValidationError('');
+    const success = await onSubmit(password);
+    if (success) setUpdated(true);
+  };
+
+  return <div className="login-shell">
+    <div className="login-brand"><div className="brand-mark"><Activity size={23} /></div><div><strong>Nabdjo</strong><span>إدارة المطاعم بوضوح</span></div></div>
+    <div className="login-card">
+      <div className="login-icon">{updated ? <BadgeCheck size={24} /> : <KeyRound size={24} />}</div>
+      <p className="eyebrow">حماية حساب مدير المنصة</p>
+      <h1>{updated ? 'تم تحديث كلمة المرور' : 'تعيين كلمة مرور جديدة'}</h1>
+      <p className="muted">{updated ? 'تم حفظ كلمة المرور الجديدة. أنهِ جلسة الاستعادة ثم سجّل الدخول بها.' : 'أدخل كلمة مرور جديدة لحسابك المرتبط بالبريد التالي.'}</p>
+      <div className="verification-email" dir="ltr">{email}</div>
+      {!updated ? <form className="form-stack recovery-form" onSubmit={submit}>
+        <label>كلمة المرور الجديدة<input type="password" value={password} onChange={(event) => { setPassword(event.target.value); setValidationError(''); }} minLength="12" maxLength="128" autoComplete="new-password" required /></label>
+        <label>تأكيد كلمة المرور<input type="password" value={confirmPassword} onChange={(event) => { setConfirmPassword(event.target.value); setValidationError(''); }} minLength="12" maxLength="128" autoComplete="new-password" required /></label>
+        {(validationError || error) && <div className="form-error" role="alert">{validationError || error}</div>}
+        <button className="primary-button full-button" type="submit" disabled={busy}>{busy ? 'جارٍ تحديث كلمة المرور…' : 'حفظ كلمة المرور الجديدة'}<KeyRound size={16} /></button>
+      </form> : <button className="primary-button full-button" type="button" onClick={onFinish}>العودة إلى دخول مدير المنصة <ArrowLeft size={16} /></button>}
+    </div>
+    <div className="login-bottom">Nabdjo · لا يمكن تغيير كلمة المرور دون رابط الاستعادة المرسل للبريد</div>
   </div>;
 }
 
