@@ -35,6 +35,19 @@ const dateLabel = (value) => new Intl.DateTimeFormat('ar-JO', {
   month: 'short',
 }).format(new Date(value));
 
+
+const authErrorMessage = (error, fallback) => {
+  const message = String(error?.message || error || '');
+  const code = String(error?.code || '').toLowerCase();
+  if (code === 'over_email_send_rate_limit' || /email rate limit exceeded|over_email_send_rate_limit/i.test(message)) {
+    return 'تجاوزت خدمة البريد الحالية حد الإرسال المسموح. لم يتم إرسال رسالة جديدة. لا تكرر المحاولة؛ يلزم ربط SMTP مخصص من إعدادات Supabase حتى تعمل رسائل استعادة كلمة المرور وتأكيد الحسابات بشكل موثوق.';
+  }
+  if (/localhost|127\.0\.0\.1/i.test(message)) {
+    return 'رابط البريد غير مضبوط على الموقع المنشور. يجب أن يعود إلى https://mrtzttes001-creator.github.io/Nabdjo/ وليس إلى localhost.';
+  }
+  return message || fallback;
+};
+
 const todayLabel = new Intl.DateTimeFormat('ar-JO', {
   timeZone: 'Asia/Amman',
   weekday: 'long',
@@ -416,7 +429,7 @@ function App() {
       setLoginEmail(email);
       return true;
     } catch (resetError) {
-      setError(resetError.message || 'تعذر إرسال رسالة استعادة كلمة المرور.');
+      setError(authErrorMessage(resetError, 'تعذر إرسال رسالة استعادة كلمة المرور.'));
       return false;
     } finally {
       setBusy(false);
@@ -527,7 +540,7 @@ function App() {
       }
       return values.email;
     } catch (registrationError) {
-      setError(registrationError.message || 'تعذر إرسال طلب التسجيل.');
+      setError(authErrorMessage(registrationError, 'تعذر إرسال طلب التسجيل.'));
       throw registrationError;
     } finally {
       setBusy(false);
@@ -548,7 +561,7 @@ function App() {
       notify('أعدنا إرسال رسالة التحقق. افحص الوارد والبريد غير المرغوب فيه.');
       return true;
     } catch (resendError) {
-      setError(resendError.message || 'تعذر إعادة إرسال رسالة التحقق.');
+      setError(authErrorMessage(resendError, 'تعذر إعادة إرسال رسالة التحقق.'));
       return false;
     } finally { setBusy(false); }
   };
