@@ -5,7 +5,7 @@ import {
   Clock3, Download, Eye, FileSpreadsheet, LayoutDashboard, LogOut, Menu,
   ArrowLeftRight, RefreshCw,
   MoreHorizontal, Package, Plus, ReceiptText, Search, Settings, ShieldCheck,
-  ShoppingBag, Store, TrendingDown, TrendingUp, Users, Utensils, Wallet,
+  ShoppingBag, Store, TrendingDown, TrendingUp, Users, UserRound, Pencil, KeyRound, Utensils, Wallet,
   X, Zap,
 } from 'lucide-react';
 import {
@@ -85,6 +85,7 @@ function App() {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [modal, setModal] = useState('');
+  const [selectedRestaurant, setSelectedRestaurant] = useState(null);
   const [query, setQuery] = useState('');
   const [mobileNav, setMobileNav] = useState(false);
 
@@ -102,6 +103,30 @@ function App() {
     if (metricsError) throw metricsError;
     if (authClient === getActiveSupabaseClient()) setPlatformMetrics(data || {});
     return data;
+  };
+
+  const invokeRestaurantAdmin = async (payload, authClient = getActiveSupabaseClient()) => {
+    const { data, error: invokeError } = await authClient.functions.invoke('manage-restaurant-admin', { body: payload });
+    if (invokeError) {
+      let message = invokeError.message || 'تعذر تنفيذ إجراء إدارة المطعم';
+      const response = invokeError.context;
+      if (response && typeof response.clone === 'function') {
+        try {
+          const result = await response.clone().json();
+          if (typeof result?.error === 'string' && result.error.trim()) message = result.error;
+        } catch { /* Retain the original function error. */ }
+      }
+      throw new Error(message);
+    }
+    if (!data?.success) throw new Error(data?.error || 'لم يكتمل الإجراء.');
+    return data;
+  };
+
+  const loadManagedRestaurants = async (authClient = getActiveSupabaseClient()) => {
+    const data = await invokeRestaurantAdmin({ action: 'list' }, authClient);
+    const rows = data.restaurants || [];
+    if (authClient === getActiveSupabaseClient()) setRestaurants(rows);
+    return rows;
   };
 
   const changePortal = (nextPortal) => {
@@ -189,12 +214,8 @@ function App() {
       }
       setAccount({ ...profile, email: currentSession.user.email });
       if (profile.role === 'platform_admin') {
-        const { data, error: listError } = await authClient
-          .from('restaurants').select('id, name, restaurant_type, code, status, created_at')
-          .order('created_at', { ascending: false });
+        await loadManagedRestaurants(authClient);
         if (!isCurrentClient()) return;
-        if (listError) throw listError;
-        setRestaurants(data || []);
         await loadPlatformMetrics(authClient);
         if (!isCurrentClient()) return;
         setView('platform');
@@ -405,7 +426,7 @@ function App() {
     if (isDemo) {
       updateDemo((data) => {
         const id = 'demo-r' + (Date.now());
-        data.restaurants.unshift({ id, name: values.restaurantName, type: values.restaurantType, code: 'NBJ-' + String(Date.now()).slice(-4), status: 'active', created_at: new Date().toISOString() });
+        data.restaurants.unshift({ id, name: values.restaurantName, type: values.restaurantType, owner_name: values.ownerName, owner_email: values.ownerEmail, code: 'NBJ-' + String(Date.now()).slice(-4), status: 'active', created_at: new Date().toISOString() });
         data.workspaces[id] = { products: [], customers: [], sales: [] };
         return data;
       });
@@ -436,13 +457,12 @@ function App() {
         }
         setError(message);
       } else {
-        const { data, error: listError } = await supabase.from('restaurants')
-          .select('id, name, restaurant_type, code, status, created_at').order('created_at', { ascending: false });
-        if (listError) setError(listError.message);
-        else {
-          setRestaurants(data || []);
+        try {
+          await loadManagedRestaurants();
           try { await loadPlatformMetrics(); } catch (metricsError) { setPlatformMetricsError(metricsError.message || 'تعذر تحديث مؤشرات المنصة'); }
           setModal(''); notify('تم إنشاء حساب المطعم بنجاح.');
+        } catch (reloadError) {
+          setError('تم إنشاء الحساب، لكن تعذر تحديث قائمة المطاعم: ' + reloadError.message);
         }
       }
     }
@@ -511,14 +531,61 @@ function App() {
 
   const refreshRestaurants = async () => {
     if (isDemo) return;
-    const { data, error: refreshError } = await supabase.from('restaurants')
-      .select('id, name, restaurant_type, code, status, created_at').order('created_at', { ascending: false });
-    if (refreshError) setError(refreshError.message);
-    else {
-      setRestaurants(data || []);
+    try {
+      await loadManagedRestaurants();
       try { await loadPlatformMetrics(); setPlatformMetricsError(''); }
       catch (metricsError) { setPlatformMetricsError(metricsError.message || 'تعذر تحديث مؤشرات المنصة'); }
+    } catch (refreshError) {
+      setError(refreshError.message || 'تعذر تحديث قائمة المطاعم');
     }
+  };
+
+  const updateRestaurant = async (values) => {
+    setBusy(true); setError('');
+    try {
+      if (isDemo) {
+        updateDemo((data) => {
+          const target = data.restaurants.find((item) => item.id === values.restaurantId);
+          if (target) {
+            target.name = values.restaurantName;
+            target.type = values.restaurantType;
+            target.owner_name = values.ownerName;
+          }
+          return data;
+        });
+      } else {
+        await invokeRestaurantAdmin({
+          action: 'update',
+          restaurant_id: values.restaurantId,
+          manager_user_id: values.managerUserId,
+          restaurant_name: values.restaurantName,
+          restaurant_type: values.restaurantType,
+          owner_name: values.ownerName,
+        });
+        await loadManagedRestaurants();
+      }
+      setModal(''); setSelectedRestaurant(null);
+      notify('تم حفظ تعديلات المطعم وصاحب الحساب.');
+    } catch (updateError) {
+      setError(updateError.message || 'تعذر تعديل بيانات المطعم');
+    } finally { setBusy(false); }
+  };
+
+  const resetRestaurantPassword = async (values) => {
+    setBusy(true); setError('');
+    try {
+      if (isDemo) throw new Error('إعادة تعيين كلمة المرور متاحة للحسابات الحقيقية فقط.');
+      await invokeRestaurantAdmin({
+        action: 'reset_password',
+        restaurant_id: values.restaurantId,
+        manager_user_id: values.managerUserId,
+        new_password: values.password,
+      });
+      setModal(''); setSelectedRestaurant(null);
+      notify('تمت إعادة تعيين كلمة مرور مدير المطعم.');
+    } catch (resetError) {
+      setError(resetError.message || 'تعذر إعادة تعيين كلمة المرور');
+    } finally { setBusy(false); }
   };
 
   const changeRestaurantStatus = async (item) => {
@@ -614,6 +681,8 @@ function App() {
           onSelectAccount={handleSelectRememberedAccount} onForgetAccount={handleForgetAccount}
           onSwitchAccount={handleSwitchAccount} onLogout={handleLogout}
           onToggle={changeRestaurantStatus} onRefresh={refreshRestaurants}
+          onEdit={(item) => { setSelectedRestaurant(item); setModal('edit-restaurant'); }}
+          onResetPassword={(item) => { setSelectedRestaurant(item); setModal('reset-restaurant-password'); }}
         />}
         {!isPlatform && !noRestaurant && <RestaurantPage
           view={view} restaurant={activeRestaurant} workspace={dataForDashboard} stats={stats}
@@ -627,10 +696,15 @@ function App() {
       </main>
 
       {mobileNav && <button className="mobile-scrim" onClick={() => setMobileNav(false)} aria-label="إغلاق القائمة" />}
-      {modal && <Modal title={modal === 'restaurant' ? 'إضافة مطعم جديد' : modal === 'product' ? 'إضافة صنف جديد' : 'تسجيل عملية بيع'} onClose={() => setModal('')}>
+      {modal && <Modal
+        title={modal === 'restaurant' ? 'إضافة مطعم جديد' : modal === 'product' ? 'إضافة صنف جديد' : modal === 'sale' ? 'تسجيل عملية بيع' : modal === 'edit-restaurant' ? 'تعديل بيانات المطعم' : 'إعادة تعيين كلمة المرور'}
+        onClose={() => { setModal(''); setSelectedRestaurant(null); }}
+      >
         {modal === 'restaurant' && <RestaurantForm busy={busy} onSubmit={createRestaurant} />}
         {modal === 'product' && <ProductForm busy={busy} onSubmit={addProduct} />}
         {modal === 'sale' && <SaleForm busy={busy} products={activeWorkspace.products} onSubmit={addSale} />}
+        {modal === 'edit-restaurant' && selectedRestaurant && <EditRestaurantForm restaurant={selectedRestaurant} busy={busy} onSubmit={updateRestaurant} />}
+        {modal === 'reset-restaurant-password' && selectedRestaurant && <ResetRestaurantPasswordForm restaurant={selectedRestaurant} busy={busy} onSubmit={resetRestaurantPassword} />}
       </Modal>}
     </div>
   );
@@ -729,7 +803,7 @@ function SetupRequiredScreen({ portal, onPortalChange }) {
   </div>;
 }
 
-function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCreate, onToggle, onRefresh, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
+function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCreate, onToggle, onRefresh, onEdit, onResetPassword, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
   const active = restaurants.filter((item) => item.status === 'active').length;
   const paused = restaurants.length - active;
   const content = view === 'restaurants' ? 'restaurants' : view === 'settings' ? 'settings' : 'platform';
@@ -757,7 +831,7 @@ function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCrea
     </>}
     {content === 'restaurants' && <section className="panel">
       <div className="panel-header"><div><h2>المطاعم المسجلة</h2><p>كل مطعم يمتلك مساحة وبيانات مستقلة.</p></div><span className="count-pill">{restaurants.length} مطاعم</span></div>
-      <RestaurantTable restaurants={restaurants} onToggle={onToggle} />
+      <RestaurantTable restaurants={restaurants} onToggle={onToggle} onEdit={onEdit} onResetPassword={onResetPassword} isDemo={isDemo} />
     </section>}
     {content === 'settings' && <AccountSettingsPanel
       account={account} rememberedAccounts={rememberedAccounts}
@@ -988,11 +1062,72 @@ function SalesTable({ sales, showItems = false }) {
   </tbody></table></div>;
 }
 
-function RestaurantTable({ restaurants, onToggle }) {
+function RestaurantTable({ restaurants, onToggle, onEdit, onResetPassword, isDemo }) {
   if (!restaurants.length) return <EmptyState title="لا توجد مطاعم بعد" text="أنشئ أول حساب مطعم لبدء استخدام المنصة." />;
-  return <div className="table-wrap"><table><thead><tr><th>المطعم</th><th>نوع النشاط</th><th>الرقم التعريفي</th><th>تاريخ الإنشاء</th><th>الحالة</th><th>الإجراء</th></tr></thead><tbody>
-    {restaurants.map((item, index) => <tr key={item.id}><td><div className="table-person"><span className={'restaurant-avatar rest-' + (index % 4)}><Store size={16} /></span><strong>{item.name}</strong></div></td><td>{item.restaurant_type || item.type || 'عام'}</td><td><span className="code-pill" dir="ltr">{item.code || '—'}</span></td><td>{item.created_at ? dateLabel(item.created_at) : '—'}</td><td><span className={'status-badge ' + (item.status === 'active' ? 'active' : 'paused')}><i />{item.status === 'active' ? 'نشط' : 'موقوف'}</span></td><td><button className="table-action" onClick={() => onToggle(item)}>{item.status === 'active' ? 'إيقاف' : 'تفعيل'}</button></td></tr>)}
+  return <div className="table-wrap"><table><thead><tr><th>المطعم</th><th>صاحب المطعم</th><th>نوع النشاط</th><th>الرقم التعريفي</th><th>تاريخ الإنشاء</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
+    {restaurants.map((item, index) => {
+      const owner = item.owner || null;
+      const ownerName = owner?.full_name || item.owner_name || 'غير محدد';
+      const ownerEmail = owner?.email || item.owner_email || '';
+      return <tr key={item.id}>
+        <td><div className="table-person"><span className={'restaurant-avatar rest-' + (index % 4)}><Store size={16} /></span><strong>{item.name}</strong></div></td>
+        <td><div className="restaurant-owner"><span className="owner-avatar"><UserRound size={14} /></span><div><strong>{ownerName}</strong><small dir="ltr">{ownerEmail || 'لا يوجد بريد مسجل'}</small></div></div></td>
+        <td>{item.restaurant_type || item.type || 'عام'}</td>
+        <td><span className="code-pill" dir="ltr">{item.code || '—'}</span></td>
+        <td>{item.created_at ? dateLabel(item.created_at) : '—'}</td>
+        <td><span className={'status-badge ' + (item.status === 'active' ? 'active' : 'paused')}><i />{item.status === 'active' ? 'نشط' : 'موقوف'}</span></td>
+        <td><div className="restaurant-row-actions">
+          <button className="table-action" onClick={() => onToggle(item)} title={item.status === 'active' ? 'إيقاف المطعم' : 'تفعيل المطعم'}>{item.status === 'active' ? 'إيقاف' : 'تفعيل'}</button>
+          <button className="table-action" onClick={() => onEdit(item)} title="تعديل بيانات المطعم"><Pencil size={13} /> تعديل</button>
+          {!isDemo && <button className="table-action reset-password-action" onClick={() => onResetPassword(item)} title="إعادة تعيين كلمة المرور"><KeyRound size={13} /> كلمة المرور</button>}
+        </div></td>
+      </tr>;
+    })}
   </tbody></table></div>;
+}
+
+function EditRestaurantForm({ restaurant, busy, onSubmit }) {
+  const [restaurantName, setRestaurantName] = useState(restaurant.name || '');
+  const [restaurantType, setRestaurantType] = useState(restaurant.restaurant_type || restaurant.type || 'مطعم عام');
+  const [ownerName, setOwnerName] = useState(restaurant.owner?.full_name || restaurant.owner_name || '');
+  const managerUserId = restaurant.owner?.id || restaurant.owners?.[0]?.id || '';
+
+  return <form className="form-stack modal-form" onSubmit={(event) => {
+    event.preventDefault();
+    onSubmit({ restaurantId: restaurant.id, managerUserId, restaurantName, restaurantType, ownerName });
+  }}>
+    <Field label="اسم المطعم"><input value={restaurantName} onChange={(event) => setRestaurantName(event.target.value)} required minLength="2" maxLength="90" /></Field>
+    <Field label="نوع النشاط"><select value={restaurantType} onChange={(event) => setRestaurantType(event.target.value)}><option>مطعم عام</option><option>وجبات سريعة</option><option>شاورما</option><option>بيتزا ومخبوزات</option><option>برغر</option><option>دجاج وبروستد</option><option>مقهى</option><option>حلويات</option><option>نشاط آخر</option></select></Field>
+    <Field label="اسم صاحب المطعم"><input value={ownerName} onChange={(event) => setOwnerName(event.target.value)} required minLength="2" maxLength="90" /></Field>
+    <div className="settings-hint">سيتم تحديث اسم صاحب المطعم في ملف الحساب المرتبط، دون تغيير البريد الإلكتروني أو حذف أي بيانات.</div>
+    <button className="primary-button full-button" type="submit" disabled={busy || !managerUserId}>{busy ? 'جارٍ الحفظ…' : 'حفظ التعديلات'}<Check size={17} /></button>
+    {!managerUserId && <p className="form-error">لا يوجد حساب مدير مرتبط بهذا المطعم لتعديل اسم صاحبه.</p>}
+  </form>;
+}
+
+function ResetRestaurantPasswordForm({ restaurant, busy, onSubmit }) {
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [validationError, setValidationError] = useState('');
+  const manager = restaurant.owner || restaurant.owners?.[0] || null;
+
+  const submit = (event) => {
+    event.preventDefault();
+    if (!manager?.id) { setValidationError('لا يوجد حساب مدير مرتبط بهذا المطعم.'); return; }
+    if (password.length < 12 || password.length > 128) { setValidationError('يجب أن تكون كلمة المرور بين 12 و128 حرفاً.'); return; }
+    if (password !== confirmPassword) { setValidationError('تأكيد كلمة المرور غير مطابق.'); return; }
+    setValidationError('');
+    onSubmit({ restaurantId: restaurant.id, managerUserId: manager.id, password });
+  };
+
+  return <form className="form-stack modal-form" onSubmit={submit}>
+    <div className="password-target"><span className="owner-avatar"><UserRound size={15} /></span><div><strong>{manager?.full_name || 'مدير المطعم'}</strong><small dir="ltr">{manager?.email || 'البريد غير متاح'}</small></div></div>
+    <Field label="كلمة المرور الجديدة"><input type="password" value={password} onChange={(event) => { setPassword(event.target.value); setValidationError(''); }} minLength="12" maxLength="128" autoComplete="new-password" required /></Field>
+    <Field label="تأكيد كلمة المرور"><input type="password" value={confirmPassword} onChange={(event) => { setConfirmPassword(event.target.value); setValidationError(''); }} minLength="12" maxLength="128" autoComplete="new-password" required /></Field>
+    {validationError && <p className="form-error" role="alert">{validationError}</p>}
+    <div className="settings-hint">ستُستبدل كلمة المرور الحالية بهذه الكلمة. لن تُعرض كلمة المرور القديمة أو تُخزّن في سجل المطعم.</div>
+    <button className="primary-button full-button" type="submit" disabled={busy || !manager?.id}>{busy ? 'جارٍ التحديث…' : 'تأكيد إعادة تعيين كلمة المرور'}<KeyRound size={16} /></button>
+  </form>;
 }
 
 function EmptyState({ title, text }) {
