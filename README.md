@@ -51,6 +51,7 @@ npm run dev
    supabase login
    supabase link --project-ref YOUR_PROJECT_REF
    supabase functions deploy create-restaurant-account
+   supabase functions deploy manage-restaurant-admin
    ~~~
 
 9. تأكد من وجود متغيرات البيئة الافتراضية للوظائف في مشروع Supabase. الوظيفة تحتاج URL ومفتاحاً عاماً ومفتاحاً سرياً؛ تقبل أسماء البيئة الحديثة `SUPABASE_PUBLISHABLE_KEY` و`SUPABASE_SECRET_KEY` أو الأسماء المتوافقة القديمة `SUPABASE_ANON_KEY` و`SUPABASE_SERVICE_ROLE_KEY`. **المفتاح السري لا يوضع في GitHub أو في متغيرات VITE أو داخل المتصفح.**
