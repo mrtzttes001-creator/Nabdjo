@@ -54,6 +54,7 @@ const navManager = [
 const navPlatform = [
   { id: 'platform', label: 'ملخص المنصة', icon: LayoutDashboard },
   { id: 'restaurants', label: 'المطاعم', icon: Store },
+  { id: 'applications', label: 'طلبات الانضمام', icon: ClipboardList },
   { id: 'settings', label: 'الإعدادات', icon: Settings },
 ];
 
@@ -1025,13 +1026,13 @@ function SetupRequiredScreen({ portal, onPortalChange }) {
   </div>;
 }
 
-function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCreate, onToggle, onRefresh, onEdit, onResetPassword, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
+function PlatformPage({ view, restaurants, applications, metrics, metricsError, isDemo, onCreate, onToggle, onRefresh, onEdit, onResetPassword, onReviewApplication, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
   const active = restaurants.filter((item) => item.status === 'active').length;
   const paused = restaurants.length - active;
-  const content = view === 'restaurants' ? 'restaurants' : view === 'settings' ? 'settings' : 'platform';
+  const content = view === 'restaurants' ? 'restaurants' : view === 'applications' ? 'applications' : view === 'settings' ? 'settings' : 'platform';
   return <div className="page-wrap">
     <div className="page-heading">
-      <div><p className="eyebrow">مركز التحكم المركزي</p><h1>{content === 'restaurants' ? 'إدارة المطاعم' : content === 'settings' ? 'إعدادات الحساب' : 'نظرة عامة على المنصة'}</h1><p className="muted">{content === 'restaurants' ? 'إنشاء الحسابات ومتابعة حالة المطاعم المسجلة.' : content === 'settings' ? 'إدارة جلسات الدخول والحسابات المحفوظة على هذا الجهاز.' : 'صورة سريعة عن شبكة المطاعم وإجمالي الحسابات.'}</p></div>
+      <div><p className="eyebrow">مركز التحكم المركزي</p><h1>{content === 'restaurants' ? 'إدارة المطاعم' : content === 'applications' ? 'طلبات انضمام المطاعم' : content === 'settings' ? 'إعدادات الحساب' : 'نظرة عامة على المنصة'}</h1><p className="muted">{content === 'restaurants' ? 'إدارة بيانات المطاعم والحسابات المرتبطة بها.' : content === 'applications' ? 'راجع بيانات صاحب المطعم والبريد والهاتف والصورة قبل اعتماد أي مساحة جديدة.' : content === 'settings' ? 'إدارة جلسات الدخول والحسابات المحفوظة على هذا الجهاز.' : 'صورة سريعة عن شبكة المطاعم وإجمالي الحسابات.'}</p></div>
       <div className="heading-actions">{content !== 'settings' && <button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button>}{view === 'restaurants' && <button className="primary-button" onClick={onCreate}><Plus size={17} /> إضافة مطعم</button>}</div>
     </div>
     {content === 'platform' && <>
@@ -1055,6 +1056,7 @@ function PlatformPage({ view, restaurants, metrics, metricsError, isDemo, onCrea
       <div className="panel-header"><div><h2>المطاعم المسجلة</h2><p>كل مطعم يمتلك مساحة وبيانات مستقلة.</p></div><span className="count-pill">{restaurants.length} مطاعم</span></div>
       <RestaurantTable restaurants={restaurants} onToggle={onToggle} onEdit={onEdit} onResetPassword={onResetPassword} isDemo={isDemo} />
     </section>}
+    {content === 'applications' && <RestaurantApplicationsPanel applications={applications || []} onReview={onReviewApplication} busy={false} />}
     {content === 'settings' && <AccountSettingsPanel
       account={account} rememberedAccounts={rememberedAccounts}
       onSelectAccount={onSelectAccount} onForgetAccount={onForgetAccount}
@@ -1102,7 +1104,10 @@ function Overview({ workspace, stats, onAdd, restaurant }) {
   return <>
     <section className="dashboard-hero">
       <div className="hero-copy">
-        <p className="hero-eyebrow"><span /> مساحة إدارة المطعم</p>
+        <div className="hero-restaurant-identity">
+          {restaurant?.logo_url && <img className="hero-restaurant-logo" src={restaurant.logo_url} alt={'شعار ' + restaurant.name} />}
+          <p className="hero-eyebrow"><span /> مساحة إدارة المطعم</p>
+        </div>
         <h1>مرحباً بك في <strong>لوحة مطعمك</strong></h1>
         <p className="hero-description">{restaurant?.name ? <><strong>{restaurant.name}</strong> · </> : null}رؤية أوضح لحركة المبيعات وأداء الأصناف، وأدوات يومية تساعدك على إدارة مطعمك من مكان واحد.</p>
         <div className="hero-meta">
@@ -1227,7 +1232,11 @@ function SettingsPage({ restaurant, account, rememberedAccounts, onSelectAccount
     />
     <section className="panel settings-panel">
       <div className="panel-header"><div><h2>بيانات مساحة المطعم</h2><p>معلومات التعريف الأساسية للحساب.</p></div><span className="soft-tag"><ShieldCheck size={14} />محمي</span></div>
-      <div className="settings-list"><div><span>اسم المطعم</span><strong>{restaurant?.name || '—'}</strong></div><div><span>نوع النشاط</span><strong>{restaurant?.restaurant_type || restaurant?.type || '—'}</strong></div><div><span>الرقم التعريفي</span><strong dir="ltr">{restaurant?.code || '—'}</strong></div><div><span>المنطقة الزمنية</span><strong>Asia/Amman · الأردن</strong></div><div><span>حالة الحساب</span><strong className="status-text">{restaurant?.status === 'active' ? 'نشط' : 'موقوف'}</strong></div></div>
+      <div className="restaurant-profile-summary">
+        {restaurant?.logo_url ? <img src={restaurant.logo_url} alt={'شعار ' + restaurant.name} /> : <span><Store size={22} /></span>}
+        <div><strong>{restaurant?.name || 'المطعم'}</strong><small>{restaurant?.owner_name || account?.full_name || 'صاحب المطعم'}</small></div>
+      </div>
+      <div className="settings-list"><div><span>اسم المطعم</span><strong>{restaurant?.name || '—'}</strong></div><div><span>صاحب المطعم</span><strong>{restaurant?.owner_name || account?.full_name || '—'}</strong></div><div><span>رقم التواصل</span><strong dir="ltr">{restaurant?.owner_phone || '—'}</strong></div><div><span>المحافظة</span><strong>{restaurant?.governorate || '—'}</strong></div><div><span>نوع النشاط</span><strong>{restaurant?.restaurant_type || restaurant?.type || '—'}</strong></div><div><span>الرقم التعريفي</span><strong dir="ltr">{restaurant?.code || '—'}</strong></div><div><span>المنطقة الزمنية</span><strong>Asia/Amman · الأردن</strong></div><div><span>حالة الحساب</span><strong className="status-text">{restaurant?.status === 'active' ? 'نشط' : 'موقوف'}</strong></div></div>
       <div className="settings-hint">في الإصدار الأول، تعديل بيانات الحساب يتم من خلال مدير المنصة لضمان صحة بيانات المطعم وسلامة الصلاحيات.</div>
     </section>
   </>;
@@ -1286,14 +1295,19 @@ function SalesTable({ sales, showItems = false }) {
 
 function RestaurantTable({ restaurants, onToggle, onEdit, onResetPassword, isDemo }) {
   if (!restaurants.length) return <EmptyState title="لا توجد مطاعم بعد" text="أنشئ أول حساب مطعم لبدء استخدام المنصة." />;
-  return <div className="table-wrap"><table><thead><tr><th>المطعم</th><th>صاحب المطعم</th><th>نوع النشاط</th><th>الرقم التعريفي</th><th>تاريخ الإنشاء</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
+  return <div className="table-wrap"><table><thead><tr><th>المطعم</th><th>صاحب المطعم</th><th>الهاتف</th><th>المحافظة</th><th>نوع النشاط</th><th>الرقم التعريفي</th><th>تاريخ الإنشاء</th><th>الحالة</th><th>الإجراءات</th></tr></thead><tbody>
     {restaurants.map((item, index) => {
       const owner = item.owner || null;
       const ownerName = owner?.full_name || item.owner_name || 'غير محدد';
       const ownerEmail = owner?.email || item.owner_email || '';
       return <tr key={item.id}>
-        <td><div className="table-person"><span className={'restaurant-avatar rest-' + (index % 4)}><Store size={16} /></span><strong>{item.name}</strong></div></td>
+        <td><div className="table-person">
+          {item.logo_url ? <img className="restaurant-table-logo" src={item.logo_url} alt="" /> : <span className={'restaurant-avatar rest-' + (index % 4)}><Store size={16} /></span>}
+          <strong>{item.name}</strong>
+        </div></td>
         <td><div className="restaurant-owner"><span className="owner-avatar"><UserRound size={14} /></span><div><strong>{ownerName}</strong><small dir="ltr">{ownerEmail || 'لا يوجد بريد مسجل'}</small></div></div></td>
+        <td>{item.owner_phone ? <a className="owner-phone-link" href={'tel:' + item.owner_phone} dir="ltr">{item.owner_phone}</a> : '—'}</td>
+        <td>{item.governorate || '—'}</td>
         <td>{item.restaurant_type || item.type || 'عام'}</td>
         <td><span className="code-pill" dir="ltr">{item.code || '—'}</span></td>
         <td>{item.created_at ? dateLabel(item.created_at) : '—'}</td>
@@ -1306,6 +1320,49 @@ function RestaurantTable({ restaurants, onToggle, onEdit, onResetPassword, isDem
       </tr>;
     })}
   </tbody></table></div>;
+}
+
+function RestaurantApplicationsPanel({ applications, onReview, busy }) {
+  const pending = applications.filter((item) => item.status === 'pending_review').length;
+  const awaitingEmail = applications.filter((item) => item.status === 'awaiting_email').length;
+  if (!applications.length) return <section className="panel"><EmptyState title="لا توجد طلبات تسجيل بعد" text="ستظهر هنا طلبات أصحاب المطاعم بعد إرسال النموذج." /></section>;
+  return <>
+    <div className="application-stats">
+      <div><span>بانتظار مراجعة المدير</span><strong>{pending}</strong></div>
+      <div><span>بانتظار تأكيد البريد</span><strong>{awaitingEmail}</strong></div>
+      <div><span>إجمالي الطلبات</span><strong>{applications.length}</strong></div>
+    </div>
+    <div className="application-card-grid">
+      {applications.map((item) => {
+        const verified = Boolean(item.email_verified_at);
+        const canReview = item.status === 'pending_review' && verified;
+        return <article className="application-card" key={item.id}>
+          <div className="application-card-head">
+            <div className="application-brand-image">
+              {item.logo_url ? <img src={item.logo_url} alt={'صورة ' + item.restaurant_name} /> : <Store size={25} />}
+            </div>
+            <div className="application-card-title"><h3>{item.restaurant_name}</h3><span>{item.restaurant_type} · {item.governorate}</span></div>
+            <span className={'application-status-tag ' + item.status}>{item.status === 'awaiting_email' ? 'البريد غير مؤكد' : item.status === 'pending_review' ? 'بانتظار المراجعة' : item.status === 'approved' ? 'تم الاعتماد' : 'مرفوض'}</span>
+          </div>
+          <div className="application-owner-info">
+            <div><span>صاحب المطعم</span><strong>{item.owner_name}</strong></div>
+            <div><span>البريد الإلكتروني</span><strong dir="ltr">{item.email}</strong></div>
+            <div><span>رقم التواصل</span><strong><a href={'tel:' + item.owner_phone} dir="ltr">{item.owner_phone}</a></strong></div>
+            <div><span>تاريخ الطلب</span><strong>{item.created_at ? dateTime(item.created_at) : '—'}</strong></div>
+          </div>
+          <div className={'application-email-check ' + (verified ? 'verified' : 'unverified')}>
+            {verified ? <BadgeCheck size={15} /> : <MailCheck size={15} />}
+            {verified ? 'تم التحقق من ملكية البريد الإلكتروني' : 'لا يمكن اعتماد الطلب قبل أن يؤكد صاحبه البريد'}
+          </div>
+          {item.review_note && <p className="application-review-note">{item.review_note}</p>}
+          <div className="application-card-actions">
+            <button className="primary-button" disabled={!canReview || busy} onClick={() => onReview(item, 'approve')}><Check size={15} /> اعتماد وإنشاء الحساب</button>
+            <button className="danger-button" disabled={!canReview || busy} onClick={() => onReview(item, 'reject')}>رفض الطلب</button>
+          </div>
+        </article>;
+      })}
+    </div>
+  </>;
 }
 
 function EditRestaurantForm({ restaurant, busy, onSubmit }) {
