@@ -394,12 +394,23 @@ function App() {
       });
       if (signupError) throw signupError;
       if (!data.user?.id) throw new Error('لم يتم إنشاء حساب البريد الإلكتروني. حاول مرة أخرى.');
+
+      let registeredUser = data.user;
+      let registrationSession = data.session;
       if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
-        throw new Error('هذا البريد مسجل مسبقاً. سجّل الدخول أو استخدم بريداً آخر.');
+        const { data: existingLogin, error: existingLoginError } = await selected.client.auth.signInWithPassword({
+          email: values.email,
+          password: values.password,
+        });
+        if (existingLoginError || !existingLogin.user) {
+          throw new Error('هذا البريد مسجل مسبقاً. أكّد البريد أولاً، ثم سجّل الدخول وأعد إرسال طلب المطعم.');
+        }
+        registeredUser = existingLogin.user;
+        registrationSession = existingLogin.session;
       }
 
       const payload = new FormData();
-      payload.append('owner_user_id', data.user.id);
+      payload.append('owner_user_id', registeredUser.id);
       payload.append('owner_name', values.ownerName);
       payload.append('email', values.email);
       payload.append('owner_phone', values.ownerPhone);
@@ -426,9 +437,9 @@ function App() {
       if (!application?.success) throw new Error(application?.error || 'تعذر حفظ طلب المطعم.');
 
       setLoginEmail(values.email);
-      if (data.session) {
-        setSession(data.session);
-        try { await loadAccount(data.session, selected.client); }
+      if (registrationSession) {
+        setSession(registrationSession);
+        try { await loadAccount(registrationSession, selected.client); }
         catch { /* The pending state or detailed recovery screen is handled by loadAccount. */ }
       }
       return values.email;
