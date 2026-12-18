@@ -5,3 +5,9 @@ verify_jwt = true
 
 [functions.manage-restaurant-admin]
 verify_jwt = true
+ 
+[functions.submit-restaurant-application]
+verify_jwt = false
+
+[functions.complete-restaurant-registration]
+verify_jwt = true
