@@ -110,6 +110,14 @@ Deno.serve(async (request: Request) => {
     return json(request, { error: "لم نتمكن من مطابقة البريد مع حساب التسجيل. ابدأ التسجيل من جديد." }, 403);
   }
 
+  const { data: existingMembership, error: membershipLookupError } = await admin
+    .from("restaurant_memberships").select("id")
+    .eq("user_id", ownerUserId).eq("is_active", true).limit(1).maybeSingle();
+  if (membershipLookupError) return json(request, { error: "تعذر التحقق من حالة حساب المطعم." }, 500);
+  if (existingMembership) {
+    return json(request, { error: "هذا البريد مرتبط بالفعل بحساب مطعم. سجّل الدخول إلى حسابك الحالي." }, 409);
+  }
+
   const clientIp = request.headers.get("cf-connecting-ip") ||
     request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
   const rateHash = await hash(clientIp, secretKey);
