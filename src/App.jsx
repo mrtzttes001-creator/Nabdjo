@@ -584,13 +584,7 @@ function App() {
           })}
         </nav>
         {!isPlatform && <div className="sidebar-tip"><div className="tip-icon"><Zap size={17} /></div><strong>قرار أفضل يبدأ ببيانات أوضح</strong><p>تابع مبيعاتك وأداء أصنافك من مكان واحد.</p></div>}
-        <div className="sidebar-bottom">
-          <div className="user-card">
-            <div className="avatar">{(account?.full_name || (isPlatform ? 'م' : 'ص')).slice(0, 1)}</div>
-            <div className="user-meta"><strong>{account?.full_name || (isPlatform ? 'مدير المنصة' : 'مدير المطعم')}</strong><span>{account?.email || (isPlatform ? 'حساب تجريبي' : 'مساحة تجريبية')}</span></div>
-            <button className="icon-button" onClick={() => { setView('settings'); setMobileNav(false); }} aria-label="إعدادات الحساب" title="إعدادات الحساب"><Settings size={16} /></button>
-          </div>
-        </div>
+        
       </aside>
 
       <main className="main-area">
