@@ -2,3 +2,6 @@ project_id = "nabdjo"
 
 [functions.create-restaurant-account]
 verify_jwt = true
+
+[functions.manage-restaurant-admin]
+verify_jwt = true
