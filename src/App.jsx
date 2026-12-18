@@ -356,10 +356,120 @@ function App() {
     }
   };
 
+  const handleRestaurantRegistration = async (values) => {
+    setBusy(true); setError('');
+    try {
+      const selected = await activateSupabaseAccount(values.email);
+      setAuthStorageKey(selected.storageKey);
+      const { data, error: signupError } = await selected.client.auth.signUp({
+        email: values.email,
+        password: values.password,
+        options: {
+          data: { full_name: values.ownerName },
+          emailRedirectTo: window.location.origin + window.location.pathname + '?portal=restaurant',
+        },
+      });
+      if (signupError) throw signupError;
+      if (!data.user?.id) throw new Error('لم يتم إنشاء حساب البريد الإلكتروني. حاول مرة أخرى.');
+      if (Array.isArray(data.user.identities) && data.user.identities.length === 0) {
+        throw new Error('هذا البريد مسجل مسبقاً. سجّل الدخول أو استخدم بريداً آخر.');
+      }
+
+      const payload = new FormData();
+      payload.append('owner_user_id', data.user.id);
+      payload.append('owner_name', values.ownerName);
+      payload.append('email', values.email);
+      payload.append('owner_phone', values.ownerPhone);
+      payload.append('restaurant_name', values.restaurantName);
+      payload.append('restaurant_type', values.restaurantType);
+      payload.append('governorate', values.governorate);
+      payload.append('logo', values.logo);
+      payload.append('website', values.website || '');
+
+      const { data: application, error: applicationError } = await selected.client.functions.invoke(
+        'submit-restaurant-application', { body: payload },
+      );
+      if (applicationError) {
+        let message = applicationError.message || 'تعذر إرسال طلب المطعم.';
+        const response = applicationError.context;
+        if (response && typeof response.clone === 'function') {
+          try {
+            const payload = await response.clone().json();
+            if (typeof payload?.error === 'string' && payload.error.trim()) message = payload.error;
+          } catch { /* Preserve the original message. */ }
+        }
+        throw new Error(message);
+      }
+      if (!application?.success) throw new Error(application?.error || 'تعذر حفظ طلب المطعم.');
+
+      setLoginEmail(values.email);
+      if (data.session) {
+        setSession(data.session);
+        try { await loadAccount(data.session, selected.client); }
+        catch { /* The pending state or detailed recovery screen is handled by loadAccount. */ }
+      }
+      return values.email;
+    } catch (registrationError) {
+      setError(registrationError.message || 'تعذر إرسال طلب التسجيل.');
+      throw registrationError;
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResendConfirmation = async (email) => {
+    setBusy(true); setError('');
+    try {
+      const selected = await activateSupabaseAccount(email);
+      setAuthStorageKey(selected.storageKey);
+      const { error: resendError } = await selected.client.auth.resend({
+        type: 'signup',
+        email,
+        options: { emailRedirectTo: window.location.origin + window.location.pathname + '?portal=restaurant' },
+      });
+      if (resendError) throw resendError;
+      notify('أعدنا إرسال رسالة التحقق. افحص الوارد والبريد غير المرغوب فيه.');
+      return true;
+    } catch (resendError) {
+      setError(resendError.message || 'تعذر إعادة إرسال رسالة التحقق.');
+      return false;
+    } finally { setBusy(false); }
+  };
+
+  const handleReviewApplication = async (application, decision) => {
+    if (decision === 'approve' && !application.email_verified_at) {
+      setError('لا يمكن اعتماد طلب قبل تأكيد ملكية البريد الإلكتروني.');
+      return;
+    }
+    const promptText = decision === 'approve'
+      ? 'اعتماد هذا المطعم وإنشاء مساحة عمل له؟'
+      : 'رفض طلب انضمام هذا المطعم؟';
+    if (!window.confirm(promptText)) return;
+    setBusy(true); setError('');
+    try {
+      await invokeRestaurantAdmin({
+        action: 'review_application',
+        application_id: application.id,
+        decision,
+        review_note: decision === 'reject' ? 'يرجى التواصل مع إدارة المنصة لمزيد من التفاصيل.' : '',
+      });
+      await loadRegistrationApplications();
+      if (decision === 'approve') {
+        await loadManagedRestaurants();
+        try { await loadPlatformMetrics(); } catch (metricsError) { setPlatformMetricsError(metricsError.message || 'تعذر تحديث المؤشرات'); }
+        notify('تم اعتماد المطعم وإنشاء حسابه وربطه بمساحة عمل مستقلة.');
+      } else {
+        notify('تم رفض طلب الانضمام. لم يتم إنشاء مطعم أو مساحة عمل.');
+      }
+    } catch (reviewError) {
+      setError(reviewError.message || 'تعذر تنفيذ قرار المراجعة.');
+    } finally { setBusy(false); }
+  };
+
   const clearActiveAccount = () => {
     setSession(null); setAccount(null); setRestaurant(null);
     setWorkspace({ products: [], customers: [], sales: [], metrics: null });
-    setView('platform'); setDemoMode('platform'); setError(''); setQuery('');
+    setView('platform'); setDemoMode('platform'); setError(''); setQuery(''); setRegistrationInfo(null);
     setModal(''); setMobileNav(false);
   };
 
@@ -533,6 +643,7 @@ function App() {
     if (isDemo) return;
     try {
       await loadManagedRestaurants();
+      await loadRegistrationApplications();
       try { await loadPlatformMetrics(); setPlatformMetricsError(''); }
       catch (metricsError) { setPlatformMetricsError(metricsError.message || 'تعذر تحديث مؤشرات المنصة'); }
     } catch (refreshError) {
