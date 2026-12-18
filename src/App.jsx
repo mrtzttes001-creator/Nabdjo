@@ -1070,7 +1070,7 @@ function PlatformPage({ view, restaurants, applications, metrics, metricsError, 
   return <div className="page-wrap">
     <div className="page-heading">
       <div><p className="eyebrow">مركز التحكم المركزي</p><h1>{content === 'restaurants' ? 'إدارة المطاعم' : content === 'applications' ? 'طلبات انضمام المطاعم' : content === 'settings' ? 'إعدادات الحساب' : 'نظرة عامة على المنصة'}</h1><p className="muted">{content === 'restaurants' ? 'إدارة بيانات المطاعم والحسابات المرتبطة بها.' : content === 'applications' ? 'راجع بيانات صاحب المطعم والبريد والهاتف والصورة قبل اعتماد أي مساحة جديدة.' : content === 'settings' ? 'إدارة جلسات الدخول والحسابات المحفوظة على هذا الجهاز.' : 'صورة سريعة عن شبكة المطاعم وإجمالي الحسابات.'}</p></div>
-      <div className="heading-actions">{content !== 'settings' && <button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button>}{view === 'restaurants' && <button className="primary-button" onClick={onCreate}><Plus size={17} /> إضافة مطعم</button>}</div>
+      <div className="heading-actions">{content !== 'settings' && <button className="secondary-button" onClick={onRefresh}><Activity size={16} /> تحديث</button>}{view === 'restaurants' && <span className="soft-tag">إنشاء المطاعم يبدأ بطلب انضمام موثق بالبريد</span>}</div>
     </div>
     {content === 'platform' && <>
       <div className="metric-grid platform-metrics">
