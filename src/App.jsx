@@ -759,7 +759,7 @@ function App() {
       onRegister={handleRestaurantRegistration} onResendConfirmation={handleResendConfirmation}
     />;
   }
-  if (isSupabaseConfigured && session && account?.role === 'restaurant_manager' && registrationInfo && ['awaiting_email','pending_review','rejected'].includes(registrationInfo.status)) {
+  if (isSupabaseConfigured && session && account?.role === 'restaurant_manager' && registrationInfo && ['awaiting_email','pending_review','rejected','approved'].includes(registrationInfo.status)) {
     return <RestaurantApplicationStatusScreen
       info={registrationInfo}
       onRefresh={() => loadAccount(session, getActiveSupabaseClient()).catch((err) => setError(err.message || 'تعذر تحديث الطلب'))}
@@ -822,7 +822,7 @@ function App() {
           view={view} restaurants={isDemo ? demoData.restaurants : restaurants}
           metrics={platformMetrics} metricsError={platformMetricsError}
           applications={applications} onReviewApplication={handleReviewApplication}
-          isDemo={isDemo} onCreate={() => { setError(''); setModal('restaurant'); }}
+          busy={busy} isDemo={isDemo} onCreate={() => { setError(''); setModal('restaurant'); }}
           account={account} rememberedAccounts={rememberedAccounts}
           onSelectAccount={handleSelectRememberedAccount} onForgetAccount={handleForgetAccount}
           onSwitchAccount={handleSwitchAccount} onLogout={handleLogout}
@@ -916,6 +916,7 @@ function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onE
   const isPlatformPortal = portal === 'platform';
   const [showRegistration, setShowRegistration] = useState(false);
   const [submittedEmail, setSubmittedEmail] = useState('');
+  const [resendNotice, setResendNotice] = useState('');
 
   const submitRegistration = async (values) => {
     try {
@@ -935,8 +936,9 @@ function LoginScreen({ portal, onPortalChange, onSubmit, busy, error, email, onE
       <p className="muted">أرسلنا رابط تأكيد إلى البريد التالي. افتح الرسالة واضغط رابط التحقق لإثبات ملكية البريد الإلكتروني.</p>
       <div className="verification-email" dir="ltr">{submittedEmail}</div>
       <div className="settings-hint">بعد تأكيد البريد، يصبح الطلب جاهزاً لمراجعة مدير المنصة. لن يتم تفعيل المطعم أو فتح لوحة الإدارة قبل موافقة المدير.</div>
-      <button className="primary-button full-button" type="button" disabled={busy} onClick={() => onResendConfirmation(submittedEmail)}>{busy ? 'جارٍ الإرسال…' : 'إعادة إرسال رسالة التحقق'}<MailCheck size={17} /></button>
-      <button className="secondary-button full-button" type="button" onClick={() => { setSubmittedEmail(''); setShowRegistration(false); }}>العودة إلى تسجيل الدخول</button>
+      {resendNotice && <div className="settings-hint">{resendNotice}</div>}
+      <button className="primary-button full-button" type="button" disabled={busy} onClick={async () => { const sent = await onResendConfirmation(submittedEmail); setResendNotice(sent ? 'تم إرسال رسالة تحقق جديدة إلى بريدك.' : 'تعذر الإرسال. تحقق من الرسالة الظاهرة ثم حاول مجدداً.'); }}>{busy ? 'جارٍ الإرسال…' : 'إعادة إرسال رسالة التحقق'}<MailCheck size={17} /></button>
+      <button className="secondary-button full-button" type="button" onClick={() => { setSubmittedEmail(''); setShowRegistration(false); setResendNotice(''); }}>العودة إلى تسجيل الدخول</button>
     </div>
     <div className="login-bottom">Nabdjo · تحقق البريد وموافقة الإدارة قبل التفعيل</div>
   </div>;
@@ -994,7 +996,8 @@ function RestaurantRegistrationForm({ busy, error, onSubmit }) {
     if (!/^[+0-9 ()-]{7,25}$/.test(ownerPhone.trim())) { setValidationError('أدخل رقم هاتف صحيحاً للتواصل.'); return; }
     if (!logo) { setValidationError('أرفق صورة أو شعاراً للمطعم.'); return; }
     setValidationError('');
-    onSubmit({ ownerName, ownerPhone: ownerPhone.trim(), email: email.trim().toLowerCase(), password, restaurantName, restaurantType, governorate, logo });
+    const website = String(new FormData(event.currentTarget).get('website') || '');
+    onSubmit({ ownerName, ownerPhone: ownerPhone.trim(), email: email.trim().toLowerCase(), password, restaurantName, restaurantType, governorate, logo, website });
   };
 
   return <form className="form-stack registration-form" onSubmit={submit}>
@@ -1060,7 +1063,7 @@ function SetupRequiredScreen({ portal, onPortalChange }) {
   </div>;
 }
 
-function PlatformPage({ view, restaurants, applications, metrics, metricsError, isDemo, onCreate, onToggle, onRefresh, onEdit, onResetPassword, onReviewApplication, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
+function PlatformPage({ view, restaurants, applications, metrics, metricsError, isDemo, busy, onCreate, onToggle, onRefresh, onEdit, onResetPassword, onReviewApplication, account, rememberedAccounts, onSelectAccount, onForgetAccount, onSwitchAccount, onLogout }) {
   const active = restaurants.filter((item) => item.status === 'active').length;
   const paused = restaurants.length - active;
   const content = view === 'restaurants' ? 'restaurants' : view === 'applications' ? 'applications' : view === 'settings' ? 'settings' : 'platform';
@@ -1090,7 +1093,7 @@ function PlatformPage({ view, restaurants, applications, metrics, metricsError, 
       <div className="panel-header"><div><h2>المطاعم المسجلة</h2><p>كل مطعم يمتلك مساحة وبيانات مستقلة.</p></div><span className="count-pill">{restaurants.length} مطاعم</span></div>
       <RestaurantTable restaurants={restaurants} onToggle={onToggle} onEdit={onEdit} onResetPassword={onResetPassword} isDemo={isDemo} />
     </section>}
-    {content === 'applications' && <RestaurantApplicationsPanel applications={applications || []} onReview={onReviewApplication} busy={false} />}
+    {content === 'applications' && <RestaurantApplicationsPanel applications={applications || []} onReview={onReviewApplication} busy={busy} />}
     {content === 'settings' && <AccountSettingsPanel
       account={account} rememberedAccounts={rememberedAccounts}
       onSelectAccount={onSelectAccount} onForgetAccount={onForgetAccount}
