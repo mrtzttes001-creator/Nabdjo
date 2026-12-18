@@ -73,7 +73,7 @@ Deno.serve(async (request: Request) => {
   if (action === "list") {
     const { data: restaurants, error: restaurantsError } = await adminClient
       .from("restaurants")
-      .select("id, code, name, restaurant_type, status, created_at")
+      .select("id, code, name, restaurant_type, status, owner_name, owner_phone, governorate, logo_url, created_at")
       .order("created_at", { ascending: false });
     if (restaurantsError) return json(request, { error: restaurantsError.message }, 500);
 
@@ -114,6 +114,34 @@ Deno.serve(async (request: Request) => {
     });
 
     return json(request, { success: true, restaurants: rows });
+  }
+
+  if (action === "list_applications") {
+    const { data: applications, error: applicationsError } = await adminClient
+      .from("restaurant_applications")
+      .select("id, owner_name, email, owner_phone, restaurant_name, restaurant_type, governorate, logo_url, status, email_verified_at, created_at, review_note")
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (applicationsError) return json(request, { error: applicationsError.message }, 500);
+    return json(request, { success: true, applications: applications || [] });
+  }
+
+  if (action === "review_application") {
+    const applicationId = body.application_id;
+    const decision = cleanText(body.decision);
+    const note = cleanText(body.review_note);
+    if (!validUuid(applicationId)) return json(request, { error: "A valid application_id is required" }, 400);
+    if (!["approve", "reject"].includes(decision)) return json(request, { error: "Invalid review decision" }, 400);
+    if (note.length > 500) return json(request, { error: "Review note is too long" }, 400);
+
+    const { data: reviewResult, error: reviewError } = await adminClient.rpc("approve_restaurant_application", {
+      p_application_id: applicationId,
+      p_reviewed_by: userData.user.id,
+      p_decision: decision,
+      p_review_note: note || null,
+    });
+    if (reviewError) return json(request, { error: reviewError.message }, 400);
+    return json(request, { success: true, result: reviewResult });
   }
 
   const restaurantId = body.restaurant_id;
